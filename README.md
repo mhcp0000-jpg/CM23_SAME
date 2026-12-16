@@ -33,3 +33,5 @@ yosys -m slang -s synth/core.ys
 - [구현 계획](docs/PLAN.md)
 - [통합 인터페이스](docs/INTEGRATION.md)
 - [검증 결과](docs/RESULTS.md)
+
+Nangate45 매핑은 typical Liberty를 `build/nangate45.lib`에 둔 뒤 `yosys -m slang -s synth/nangate45.ys`로 실행합니다. 결과는 `build/mcu_core_mapped.v`에 생성됩니다. [Sail retire 비교 재현](sim/sail/README.md)

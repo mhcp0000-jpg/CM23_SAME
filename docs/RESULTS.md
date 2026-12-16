@@ -8,8 +8,9 @@ Arm의 공개 비교표는 Cortex-M23의 CoreMark/MHz를 2.64로 제시합니다
 | --- | ---: | ---: | ---: | ---: |
 | Verilator 5.050 | 2 | 650,697 | 576,450 | 3.073627 |
 | Icarus Verilog 12.0 | 2 | 650,697 | 576,450 | 3.073627 |
+| Verilator 5.050 | 32 | 10,411,233 | 9,222,912 | 3.073603 |
 
-두 실행에서 seed/list/matrix/state/final CRC는 각각 `e9f5/e714/1fd7/8e3a/72be`였습니다. 2회 반복은 10초 실행 조건 미충족으로 CoreMark 상태 `0x09`를 보고했습니다. 이 수치는 RTL cycle 모델의 처리량 추정치입니다. SRAM과 주변장치를 포함한 실측 클록, 면적, 소비 전력은 별도 평가가 필요합니다.
+seed/list/matrix/state CRC는 `e9f5/e714/1fd7/8e3a`였습니다. final CRC는 2회 실행에서 `72be`, 32회에서 `8799`였습니다. 두 실행 길이 모두 10초 실행 조건 미충족으로 상태 `0x09`를 보고했습니다. 3,200회 실행은 호스트 시뮬레이션 제한 240초에 도달했습니다. 이 수치는 RTL cycle 모델의 처리량 추정치입니다. SRAM과 주변장치를 포함한 실측 클록, 면적, 소비 전력은 별도 평가가 필요합니다.
 
 ## 기능 검증 및 합성
 
@@ -19,8 +20,10 @@ Arm의 공개 비교표는 Cortex-M23의 CoreMark/MHz를 2.64로 제시합니다
 | Directed assembly | zero wait 308 cycle, wait states 454 cycle. 동기 예외, 경계 fetch fault와 mtval, IRQ 우선순위와 WFI, vectored IRQ, MRET, 카운터 정지 |
 | Python 정수 참조 | 3,186건. RV32I ALU와 M의 18개 명령에 경곗값, 무작위 입력, 목적/소스 레지스터 공유를 적용 |
 | Sail RISC-V 0.16 | 정수 참조 테스트와 동일한 ELF에서 21,082개 retirement의 PC·명령·정수 목적 레지스터·값 일치. 종료용 tohost 상위 word 기록 한 건은 Sail 측에서 추가 실행 |
-| Yosys + slang | generic gate 합성, 구조 검사 0건, 20,291개 generic cell. 표준셀 라이브러리와 클록 제약에 따른 STA는 미실행 |
+| Yosys + slang + ABC | generic 합성 20,291개 셀. Nangate45 typical 매핑 19,621개 표준셀, 면적 27,982.136 µm². 두 구조 검사 모두 문제 0건 |
 | Yosys SAT | 리셋 이후 10단계 bounded proof 통과. 주소 정렬, retire/trap 배타성, 데이터 대기 중 요청 안정성, trap 이후 실행 슬롯 무효화 확인 |
+
+Nangate45의 ABC 조합 지연은 3,286.97 ps였습니다. INV_X1 구동, 5 fF 부하, wireload 없이 CPU top만 매핑했습니다. 이 수치에는 배선, 클록 트리, sign-off 타이밍 제약이 포함되지 않습니다.
 
 이 검증에서 ACT4 인증, Spike 비교, Dhrystone, FPGA 및 ASIC 물리 검증은 수행하지 않았습니다.
 
