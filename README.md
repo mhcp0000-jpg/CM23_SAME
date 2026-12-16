@@ -55,3 +55,4 @@ Windows용 Verilator 패키지가 `/usr/bin/g++`를 지정하면 MinGW 도구를
 - [SoC 통합 인터페이스](docs/INTEGRATION.md)
 - [검증 결과](docs/RESULTS.md)
 - [최종 공정 인수 기준](docs/SIGNOFF.md)
+- [SRAM 1-cycle and clock architecture study](docs/SRAM_CLOCK_STUDY.md)

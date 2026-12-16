@@ -52,6 +52,7 @@ def main():
     parser.add_argument("--coverage-dir", type=Path, help="save samples from an instrumented Verilator model")
     parser.add_argument("--model-dir", type=Path, help="use a previously built SoC simulator directory")
     parser.add_argument("--vvp", default=os.environ.get("VVP", "vvp"))
+    parser.add_argument("--sram1", action="store_true", help="enable the testbench one-cycle SRAM model")
     parser.add_argument("--waitstates", action="store_true")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--pmp", action="store_true", help="run applicable ACT privilege/PMP tests")

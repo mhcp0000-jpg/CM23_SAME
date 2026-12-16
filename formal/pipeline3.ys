@@ -1,0 +1,9 @@
+read_slang --top mcu_core -G PIPELINED=1 -D FORMAL -f rtl/files.f
+prep -top mcu_core -flatten
+memory_map
+opt_clean
+async2sync
+chformal -lower
+cutpoint w:product
+opt_clean
+sat -seq 5 -timeout 180 -set-assumes -prove-asserts -verify

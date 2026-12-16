@@ -1,4 +1,4 @@
-module mcu_tb #(parameter integer SOC = 0);
+module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
   localparam logic [31:0] RAM_BASE = 32'h8000_0000;
   localparam integer RAM_WORDS = 65536;
   logic [31:0] memory [0:RAM_WORDS-1];
@@ -21,6 +21,11 @@ module mcu_tb #(parameter integer SOC = 0);
   logic ram_data, mmio_data;
   longint unsigned cycles = 0;
   logic delay_memory = 0;
+  logic sram1 = 0, ram_read_pending = 0, inject_sram_fault = 0, ram_read_fault = 0;
+  logic [31:0] ram_read_data;
+  longint unsigned timed_cycles = 0, timed_reads = 0, timed_stores = 0, timed_read_wait = 0;
+  logic timing_window = 0, exit_pending = 0;
+  logic split_accept;
   longint unsigned max_cycles = 2000000;
   integer trace_file = 0;
   string image_file, trace_name;
@@ -29,7 +34,7 @@ module mcu_tb #(parameter integer SOC = 0);
 `ifdef GATE_SIM
     mcu_soc dut (
 `else
-    mcu_soc #(.TIMER_TICK_CYCLES(4)) dut (
+    mcu_soc #(.TIMER_TICK_CYCLES(4), .PIPELINED(PIPELINE != 0)) dut (
 `endif
       .clk_i(clk), .rst_ni(rst_n),
       .if_valid_o(if_valid), .if_addr_o(if_addr), .if_ready_i(if_ready),
@@ -37,19 +42,23 @@ module mcu_tb #(parameter integer SOC = 0);
       .d_valid_o(d_valid), .d_write_o(d_write), .d_addr_o(d_addr),
       .d_wdata_o(d_wdata), .d_strb_o(d_strb), .d_size_o(), .d_ready_i(d_ready),
       .d_fault_i(d_fault), .d_rdata_i(d_rdata),
+      .sram_accept_i(split_accept), .sram_rsp_valid_i(ram_read_pending),
+      .sram_rsp_fault_i(ram_read_fault), .sram_rsp_data_i(ram_read_data),
       .external_irq_i(sources),
       .retire_valid_o(retire_valid), .retire_pc_o(retire_pc),
       .retire_insn_o(retire_insn), .retire_rd_o(retire_rd),
       .retire_wdata_o(retire_wdata), .trap_valid_o(trap_valid), .trap_cause_o(trap_cause)
     );
   end else begin : g_core
-    mcu_core dut (
+    mcu_core #(.PIPELINED(PIPELINE != 0)) dut (
       .clk_i(clk), .rst_ni(rst_n),
       .if_valid_o(if_valid), .if_addr_o(if_addr), .if_ready_i(if_ready),
       .if_data_i(if_data), .if_fault_i(if_fault),
       .d_valid_o(d_valid), .d_write_o(d_write), .d_addr_o(d_addr),
       .d_wdata_o(d_wdata), .d_strb_o(d_strb), .d_size_o(), .d_ready_i(d_ready),
       .d_fault_i(d_fault), .d_rdata_i(d_rdata),
+      .sram_accept_i(split_accept), .sram_rsp_valid_i(ram_read_pending),
+      .sram_rsp_fault_i(ram_read_fault), .sram_rsp_data_i(ram_read_data),
       .irq_software_i(irq[0]), .irq_timer_i(irq[1]), .irq_external_i(irq[2]),
       .retire_valid_o(retire_valid), .retire_pc_o(retire_pc),
       .retire_insn_o(retire_insn), .retire_rd_o(retire_rd),
@@ -64,18 +73,46 @@ module mcu_tb #(parameter integer SOC = 0);
   assign if_data = if_addr[1] ? {if_word1[15:0], if_word0[31:16]} : if_word0;
   assign if_fault = {if_offset >= 32'h0003_fffe, if_offset >= 32'h0004_0000};
   assign if_ready = !delay_memory || cycles % 3 != 0;
-  assign d_ready = !delay_memory || cycles % 5 == 4;
+  // In SRAM mode the first edge launches the synchronous read. The
+  // response completes at the following edge. RAM stores accept on one edge.
+  assign split_accept = PIPELINE != 0 && sram1 && ram_data;
+  assign d_ready = (PIPELINE == 0 && sram1 && ram_data && !d_write) ? ram_read_pending :
+                   (!delay_memory || cycles % 5 == 4);
   assign ram_data = data_offset < 32'h0004_0000;
   assign mmio_data = d_addr == 32'h1000_000c || d_addr == 32'h1000_0014 ||
                      d_addr == 32'h1000_0018;
   assign d_fault = !ram_data && !mmio_data;
-  assign d_rdata = ram_data ? memory[data_offset[17:2]] : 32'b0;
+  assign d_rdata = ram_data ? (sram1 && PIPELINE == 0 ? ram_read_data : memory[data_offset[17:2]]) : 32'b0;
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      ram_read_pending <= 0;
+      ram_read_fault <= 0;
+    end
+    else if (sram1) begin
+      if (PIPELINE != 0) begin
+        ram_read_pending <= d_valid && split_accept && !d_write;
+        if (d_valid && split_accept && !d_write) begin
+          ram_read_data <= memory[data_offset[17:2]];
+          ram_read_fault <= inject_sram_fault && d_addr == 32'h8003_f000;
+        end
+      end else if (ram_read_pending) begin
+        if (!d_valid || !ram_data || d_write) $fatal(1, "Outstanding SRAM read was withdrawn");
+        ram_read_pending <= 0;
+      end else if (d_valid && ram_data && !d_write) begin
+        ram_read_data <= memory[data_offset[17:2]];
+        ram_read_pending <= 1;
+      end
+    end
+  end
 
   initial begin
     if (!$value$plusargs("image=%s", image_file)) $fatal(1, "Missing +image");
     if (!$value$plusargs("tohost=%h", tohost)) tohost = 0;
     if (!$value$plusargs("max=%d", max_cycles)) max_cycles = 2000000;
     if ($test$plusargs("waitstates")) delay_memory = 1;
+    if ($test$plusargs("sram1")) sram1 = 1;
+    if ($test$plusargs("sram-fault")) inject_sram_fault = 1;
     if ($value$plusargs("trace=%s", trace_name)) begin
       trace_file = $fopen(trace_name, "w");
       if (trace_file == 0) $fatal(1, "Cannot open trace");
@@ -89,6 +126,14 @@ module mcu_tb #(parameter integer SOC = 0);
   always @(posedge clk) begin
     if (rst_n) begin
       cycles <= cycles + 1;
+      if (timing_window) begin
+        timed_cycles <= timed_cycles + 1;
+        if (d_valid && ram_data) begin
+          if (d_ready && d_write) timed_stores <= timed_stores + 1;
+          if (d_ready && !d_write) timed_reads <= timed_reads + 1;
+          if (!d_ready && !d_write) timed_read_wait <= timed_read_wait + 1;
+        end
+      end
       if (irq_delay != 0) begin
         irq_delay <= irq_delay - 1'b1;
         if (irq_delay == 1) irq <= scheduled_irq;
@@ -99,12 +144,23 @@ module mcu_tb #(parameter integer SOC = 0);
         $fdisplay(trace_file, "%08x %08x %02x %08x", retire_pc, retire_insn, retire_rd, retire_wdata);
       if (trace_file != 0 && trap_valid)
         $fdisplay(trace_file, "trap %08x %08x", retire_pc, trap_cause);
+      if (exit_pending && retire_valid) begin
+        $display("PASS cycles=%0d", cycles);
+        $finish;
+      end
       if (d_valid && d_ready && d_write && !d_fault) begin
         if (ram_data) begin
           for (integer lane = 0; lane < 4; lane++)
             if (d_strb[lane]) memory[data_offset[17:2]][8*lane +: 8] <= d_wdata[8*lane +: 8];
         end
-        if (d_addr == 32'h1000_000c) $display("WORD %08x", d_wdata);
+        if (d_addr == 32'h1000_000c) begin
+          $display("WORD %08x", d_wdata);
+          if (d_wdata == 32'h50460001) timing_window <= 1;
+          if (d_wdata == 32'h50460002) begin
+            timing_window <= 0;
+            $display("MEM_PROFILE %0d %0d %0d %0d", timed_cycles, timed_reads, timed_stores, timed_read_wait);
+          end
+        end
         if (d_addr == 32'h1000_0018) begin
           sources <= d_wdata[7:0];
           irq_delay <= d_wdata[15:8];
@@ -113,13 +169,19 @@ module mcu_tb #(parameter integer SOC = 0);
         end
         if (d_addr == tohost && tohost != 0) begin
           if (d_wdata != 1) $fatal(1, "tohost failure %08x", d_wdata);
-          $display("PASS cycles=%0d", cycles);
-          $finish;
+          if (PIPELINE != 0) exit_pending <= 1;
+          else begin
+            $display("PASS cycles=%0d", cycles);
+            $finish;
+          end
         end
         if (d_addr == 32'h1000_0014) begin
           if (d_wdata != 0) $fatal(1, "Exit failure %08x", d_wdata);
-          $display("PASS cycles=%0d", cycles);
-          $finish;
+          if (PIPELINE != 0) exit_pending <= 1;
+          else begin
+            $display("PASS cycles=%0d", cycles);
+            $finish;
+          end
         end
       end
     end

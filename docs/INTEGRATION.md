@@ -33,3 +33,17 @@ CLINT 창 64 KiB와 PLIC 창 4 MiB는 저 레벨에서 SoC가 소비합니다. �
 `retire_valid_o`는 완료 명령의 PC·인코딩·GPR 기록을 표시합니다. `trap_valid_o`는 별도의 사건이고 `trap_cause_o[31]`은 interrupt flag입니다. S-mode, debug module, DMA, ROM/SRAM 매크로, DFT와 Arm ABI는 이 통합에 포함되지 않습니다.
 
 사양 [RISC-V Privileged Architecture](https://docs.riscv.org/reference/isa/_attachments/riscv-privileged.pdf) · [RISC-V PLIC](https://docs.riscv.org/reference/plic/introduction.html)
+
+## 3단계 프로파일의 분리 읽기
+
+`mcu_soc` 또는 `mcu_core`의 `PIPELINED=1`은 IF/Predecode → EX/Request → MEM/WB를 선택합니다.
+
+IF/Predecode에서 레지스터 의존성을 미리 비교해 EX와 함께 등록합니다. EX는 이 결과로 등록된 ALU값을 전달하거나 LOAD-use를 정지시킵니다. SRAM 응답 데이터는 MEM/WB에서 GPR로 기록합니다.
+
+- `d_valid_o && !d_write_o && sram_accept_i`인 에지에 SRAM 읽기 주소가 수락됩니다. 응답은 `sram_rsp_valid_i`, `sram_rsp_data_i`, `sram_rsp_fault_i`로 반환합니다. 데이터는 기존 D 포트와 같은 정렬 word입니다.
+- 코어는 한 읽기를 대기시킬 수 있고, 정상 응답과 다음 독립 읽기를 같은 에지에 처리할 수 있습니다. 응답에는 별도 backpressure가 없습니다. 수락한 요청에 순서대로 한 번씩 응답해야 합니다.
+- SRAM이 요청에 backpressure를 걸 때는 해당 읽기에 대해 기존 `d_ready_i`도 낮아야 합니다. SRAM 읽기가 수락될 때는 분리 응답이 결과를 제공하며, store와 MMIO는 기존 완료 핸드셰이크를 사용합니다.
+- LOAD 직후 의존성은 1사이클 응답 SRAM에서 한 사이클 정지합니다. 정렬·PMP 검사를 통과한 요청만 발행하며, 오래된 응답이 fault이면 후속 메모리 요청을 차단하고 원래 PC와 주소로 trap을 전달합니다.
+- 분리 읽기 미사용 구성에서는 `sram_accept_i`, `sram_rsp_valid_i`, `sram_rsp_fault_i`, `sram_rsp_data_i`를 0으로 연결합니다.
+
+![3단계 블록 다이어그램](diagrams/pipeline3.png)

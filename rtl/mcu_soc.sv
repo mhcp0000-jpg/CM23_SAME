@@ -1,4 +1,5 @@
 module mcu_soc #(
+  parameter bit PIPELINED = 1'b0,
   parameter logic [31:0] RESET_PC = 32'h8000_0000,
   parameter integer IRQ_SOURCES = 8,
   parameter integer TIMER_TICK_CYCLES = 1
@@ -16,6 +17,8 @@ module mcu_soc #(
   output logic [1:0] d_size_o,
   input  logic d_ready_i, d_fault_i,
   input  logic [31:0] d_rdata_i,
+  input  logic sram_accept_i, sram_rsp_valid_i, sram_rsp_fault_i,
+  input  logic [31:0] sram_rsp_data_i,
   output logic retire_valid_o, trap_valid_o,
   output logic [31:0] retire_pc_o, retire_insn_o, retire_wdata_o,
   output logic [4:0] retire_rd_o,
@@ -66,10 +69,12 @@ module mcu_soc #(
     .write_i(d_write_o), .offset_i(d_addr_o[21:0]), .wdata_i(d_wdata_o),
     .source_i(irq_sync_ff2), .rdata_o(plic_rdata), .fault_o(plic_fault), .meip_o(meip)
   );
-  mcu_core #(.RESET_PC(RESET_PC)) u_core (
+  mcu_core #(.RESET_PC(RESET_PC), .PIPELINED(PIPELINED)) u_core (
     .clk_i, .rst_ni, .if_valid_o, .if_addr_o, .if_ready_i, .if_data_i, .if_fault_i,
     .d_valid_o(core_valid), .d_write_o, .d_addr_o, .d_wdata_o, .d_strb_o, .d_size_o,
     .d_ready_i(core_ready), .d_fault_i(core_fault), .d_rdata_i(core_rdata),
+    .sram_accept_i(sram_accept_i && !clint_selected && !plic_selected),
+    .sram_rsp_valid_i, .sram_rsp_fault_i, .sram_rsp_data_i,
     .irq_software_i(msip), .irq_timer_i(mtip), .irq_external_i(meip),
     .retire_valid_o, .trap_valid_o, .retire_pc_o, .retire_insn_o, .retire_wdata_o,
     .retire_rd_o, .trap_cause_o

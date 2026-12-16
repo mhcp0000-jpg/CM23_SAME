@@ -70,11 +70,15 @@ def build_firmware(args, name, sources, extra=()):
     return elf
 
 
-def simulate(args, elf, *, wait=False, tohost=None, trace=False, limit=2_000_000):
+def simulate(args, elf, *, wait=False, tohost=None, trace=False, sram_fault=False, limit=2_000_000):
     image = load_elf(elf)
     extra = [f"+image={image.relative_to(ROOT).as_posix()}", f"+max={limit}"]
     if wait:
         extra.append("+waitstates")
+    if getattr(args, "sram1", False):
+        extra.append("+sram1")
+    if sram_fault:
+        extra.append("+sram-fault")
     if args.coverage_dir:
         suffix = "wait" if wait else "zero"
         data = args.coverage_dir / f"{elf.stem}-{suffix}.dat"
@@ -203,6 +207,14 @@ def coremark(args):
         modeled_seconds=cycles / args.coremark_clock_hz,
         optimization=args.optimize, crc=[f"0x{x:04x}" for x in (seed, lst, matrix, state, final)],
     )
+    profile = re.search(r"^MEM_PROFILE (\d+) (\d+) (\d+) (\d+)$", result, re.M)
+    if profile:
+        report["memory_profile"] = dict(zip(
+            ("window_cycles", "ram_reads", "ram_stores", "read_wait_cycles"),
+            map(int, profile.groups()),
+        ))
+    report["data_ram_timing"] = "registered_read" if args.sram1 else "zero_wait"
+    report["pipeline_stages"] = 3 if args.pipeline else 2
     text = json.dumps(report, indent=2)
     print(text)
     (BUILD / "coremark.json").write_text(text + "\n")
@@ -218,6 +230,8 @@ def main():
     parser.add_argument("--sail", type=Path)
     parser.add_argument("--sail-config", type=Path)
     parser.add_argument("--gate-netlist", type=Path, help="simulate a synthesized mcu_soc Verilog netlist")
+    parser.add_argument("--pipeline", action="store_true", help="enable the three-stage core profile")
+    parser.add_argument("--sram1", action="store_true", help="model synchronous data RAM with a one-cycle read response")
     parser.add_argument("--soc", action="store_true", help="test the CLINT/PLIC SoC top")
     parser.add_argument("--coverage", action="store_true", help="collect Verilator line and toggle coverage")
     parser.add_argument("--directed-only", action="store_true", help="stop after directed assembly tests")
@@ -248,9 +262,13 @@ def main():
         parser.error("--sim-timeout must be positive")
     if args.upstream_waitstates and not args.riscv_tests:
         parser.error("--upstream-waitstates requires --riscv-tests")
+    if args.pipeline and args.gate_netlist:
+        parser.error("--pipeline requires an RTL simulator build")
     if args.gate_netlist and not args.soc:
         parser.error("--gate-netlist requires --soc")
     variant = f"{args.sim}-soc" if args.soc else args.sim
+    if args.pipeline:
+        variant += "-pipeline"
     if args.gate_netlist:
         variant += "-gate"
     BUILD = BUILD_ROOT / variant
@@ -272,19 +290,21 @@ def main():
         if args.sim == "verilator":
             print(command([
                 args.verilator, "--binary", "--timing", "-j", "4", "--top-module",
-                "mcu_tb", "--Mdir", args.binary_dir, f"-GSOC={int(args.soc)}",
+                "mcu_tb", "--Mdir", args.binary_dir, f"-GSOC={int(args.soc)}", f"-GPIPELINE={int(args.pipeline)}",
                 *(["--coverage-line", "--coverage-toggle"] if args.coverage else []), *files,
             ]))
         else:
-            command([args.iverilog, "-g2012", "-s", "mcu_tb", f"-Pmcu_tb.SOC={int(args.soc)}", "-o", args.binary_dir / "mcu.vvp", *files])
+            command([args.iverilog, "-g2012", "-s", "mcu_tb", f"-Pmcu_tb.SOC={int(args.soc)}", f"-Pmcu_tb.PIPELINE={int(args.pipeline)}", "-o", args.binary_dir / "mcu.vvp", *files])
     if args.coremark_only:
         coremark(args)
         return 0
     directed = ("soc", "pmp") if args.soc else ("traps", "pmp")
+    if args.pipeline and args.sram1:
+        directed += ("split_load",)
     for name in directed:
         elf = build_firmware(args, name, [f"tests/{name}.S"])
         for wait in (False, True):
-            print(name, "with wait states" if wait else "zero wait states", simulate(args, elf, wait=wait))
+            print(name, "with wait states" if wait else "zero wait states", simulate(args, elf, wait=wait, sram_fault=name == "split_load"))
     if args.directed_only:
         return 0
     generated = BUILD / "oracle.S"

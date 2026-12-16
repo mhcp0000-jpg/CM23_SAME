@@ -1,4 +1,5 @@
 module mcu_core #(
+  parameter bit PIPELINED = 1'b0,
   parameter logic [31:0] RESET_PC = 32'h8000_0000
 ) (
   input  logic clk_i, rst_ni,
@@ -14,6 +15,9 @@ module mcu_core #(
   output logic [1:0] d_size_o,
   input  logic d_ready_i, d_fault_i,
   input  logic [31:0] d_rdata_i,
+  // Optional split read port. Only reads can use this completion channel.
+  input  logic sram_accept_i, sram_rsp_valid_i, sram_rsp_fault_i,
+  input  logic [31:0] sram_rsp_data_i,
   input  logic irq_software_i, irq_timer_i, irq_external_i,
   output logic retire_valid_o, trap_valid_o,
   output logic [31:0] retire_pc_o, retire_insn_o, retire_wdata_o,
@@ -27,6 +31,14 @@ module mcu_core #(
   logic [31:0] pc_q, raw_q, insn, expanded, sequential_pc, next_pc;
   logic valid_q, fetch_fault_q, second_fault_q, compressed_q, compressed_illegal;
   logic sleeping_q, transaction_q;
+  logic [31:0] insn_q, wb_pc_q, wb_raw_q, wb_value_q, wb_address_q;
+  logic expand_error, expand_error_q, wb_valid_q, wb_load_q, wb_count_q;
+  logic [4:0] wb_rd_q, x_rd;
+  logic [2:0] wb_funct3_q;
+  logic [31:0] x_value, wb_read;
+  logic wb_retire, wb_fault, x_ready, split_read, split_issue, irq_boundary;
+  logic load_dependency, use_rs1, use_rs2, serial_instruction, deferred_fault_q;
+  logic instret_increment;
   logic [31:0] mtvec_q, mscratch_q, mepc_q, mcause_q, mtval_q, mie_q, mip;
   logic mie_enable_q, mpie_q, machine_q, mpp_machine_q, mprv_q;
   logic [63:0] pmpcfg_q;
@@ -47,6 +59,11 @@ module mcu_core #(
   logic csr_known, csr_write, csr_do_write;
   logic legal, reg_write, mem, store, divide, return_trap, sleep, fence_i;
   logic exception, interrupt_pending, interrupt_take, finish, take_trap;
+  logic redirect_needed;
+  logic wb_rs1_match_q, wb_rs2_match_q;
+  logic [31:0] fetched_insn;
+  logic [4:0] incoming_wb_rd;
+  logic [31:0] instruction_bytes;
   logic [31:0] cause, irq_cause, trap_pc;
   logic [31:0] pending, decode_cause, decode_trap_value;
   logic [3:0] byte_mask;
@@ -57,7 +74,8 @@ module mcu_core #(
   logic signed [65:0] product;
 
   rv_c_expander #(.XLEN(32)) u_compressed (
-    .compressed_i(raw_q[15:0]), .instruction_o(expanded), .illegal_o(compressed_illegal)
+    .compressed_i(PIPELINED ? if_data_i[15:0] : raw_q[15:0]),
+    .instruction_o(expanded), .illegal_o(expand_error)
   );
   mcu_divider u_divider (
     .clk_i, .rst_ni, .start_i(div_start), .signed_i(!funct3[0]),
@@ -118,20 +136,46 @@ module mcu_core #(
     end
   end
 
-  assign insn = compressed_q ? expanded : raw_q;
+  assign insn = PIPELINED ? insn_q : (compressed_q ? expanded : raw_q);
+  assign compressed_illegal = PIPELINED ? expand_error_q : expand_error;
   assign rs1 = insn[19:15];
   assign rs2 = insn[24:20];
   assign rd = insn[11:7];
   assign funct3 = insn[14:12];
   assign funct7 = insn[31:25];
   assign csr = insn[31:20];
-  assign a = rs1 == 0 ? 0 : registers[rs1];
-  assign b = rs2 == 0 ? 0 : registers[rs2];
+  assign fetched_insn = if_data_i[1:0] == 2'b11 ? if_data_i : expanded;
+  // The arriving EX instruction follows either the current EX issuer or,
+  // when EX is empty, the occupied WB slot. Register its dependency tags.
+  assign incoming_wb_rd = valid_q ? x_rd : wb_rd_q;
+  assign a = rs1 == 0 ? 0 :
+             (PIPELINED && wb_valid_q && !wb_load_q && wb_rs1_match_q ? wb_value_q : registers[rs1]);
+  assign b = rs2 == 0 ? 0 :
+             (PIPELINED && wb_valid_q && !wb_load_q && wb_rs2_match_q ? wb_value_q : registers[rs2]);
+
+  assign use_rs1 = insn[6:0] == 7'h03 || insn[6:0] == 7'h23 || insn[6:0] == 7'h63 ||
+                   insn[6:0] == 7'h67 || insn[6:0] == 7'h13 || insn[6:0] == 7'h33;
+  assign use_rs2 = insn[6:0] == 7'h23 || insn[6:0] == 7'h63 || insn[6:0] == 7'h33;
+  assign serial_instruction = insn[6:0] == 7'h73 || fence_i;
+  assign load_dependency = wb_load_q && ((use_rs1 && wb_rs1_match_q) || (use_rs2 && wb_rs2_match_q));
+  // A successful response drains the WB slot and lets an independent EX issue.
+  // Only registered ALU results feed the operand muxes above.
+  assign wb_retire = PIPELINED && rst_ni && wb_valid_q &&
+                     (!wb_load_q || (sram_rsp_valid_i && !sram_rsp_fault_i));
+  assign wb_fault = PIPELINED && rst_ni && wb_valid_q && wb_load_q &&
+                    sram_rsp_valid_i && sram_rsp_fault_i;
+  assign x_ready = !PIPELINED || !wb_valid_q ||
+                   (wb_retire && !load_dependency && !serial_instruction);
+  // Accept only SRAM reads on the split channel. Store/MMIO use d_ready_i.
+  assign split_read = PIPELINED && !store && sram_accept_i;
+  assign split_issue = finish && mem && split_read;
+  assign instret_increment = PIPELINED ? (wb_retire && wb_count_q) : (finish && !inhibit_q[2]);
   assign imm_i = {{20{insn[31]}}, insn[31:20]};
   assign imm_s = {{20{insn[31]}}, insn[31:25], insn[11:7]};
   assign imm_b = {{19{insn[31]}}, insn[31], insn[7], insn[30:25], insn[11:8], 1'b0};
   assign imm_j = {{11{insn[31]}}, insn[31], insn[19:12], insn[20], insn[30:21], 1'b0};
-  assign sequential_pc = pc_q + (compressed_q ? 32'd2 : 32'd4);
+  assign instruction_bytes = compressed_q ? 32'd2 : 32'd4;
+  assign sequential_pc = pc_q + instruction_bytes;
   assign mul_a = $signed({(funct3 != 3'b011) && a[31], a});
   assign mul_b = $signed({(funct3 < 3'b010) && b[31], b});
   assign product = mul_a * mul_b;
@@ -141,7 +185,8 @@ module mcu_core #(
   assign interrupt_pending = |pending;
   assign irq_cause = pending[11] ? 32'h8000_000b :
                      pending[3] ? 32'h8000_0003 : 32'h8000_0007;
-  assign interrupt_take = rst_ni && (mie_enable_q || !machine_q) && interrupt_pending && !transaction_q;
+  assign irq_boundary = rst_ni && (mie_enable_q || !machine_q) && interrupt_pending && !transaction_q && !deferred_fault_q;
+  assign interrupt_take = irq_boundary && (!PIPELINED || !wb_valid_q);
 
   always_comb begin
     csr_known = 1;
@@ -195,6 +240,7 @@ module mcu_core #(
     csr_do_write = 0;
     result = 0;
     next_pc = sequential_pc;
+    redirect_needed = 0;
     decode_cause = 2;
     decode_trap_value = compressed_q ? {16'b0, raw_q[15:0]} : raw_q;
     case (insn[6:0])
@@ -210,21 +256,41 @@ module mcu_core #(
         reg_write = 1;
         result = sequential_pc;
         next_pc = pc_q + imm_j;
+        redirect_needed = imm_j != instruction_bytes;
       end
       7'h67: begin
         legal = funct3 == 0;
         reg_write = 1;
         result = sequential_pc;
         next_pc = address & 32'hffff_fffe;
+        redirect_needed = 1;
       end
       7'h63: begin
         case (funct3)
-          0: if (a == b) next_pc = pc_q + imm_b;
-          1: if (a != b) next_pc = pc_q + imm_b;
-          4: if ($signed(a) < $signed(b)) next_pc = pc_q + imm_b;
-          5: if ($signed(a) >= $signed(b)) next_pc = pc_q + imm_b;
-          6: if (a < b) next_pc = pc_q + imm_b;
-          7: if (a >= b) next_pc = pc_q + imm_b;
+          0: if (a == b) begin
+            next_pc = pc_q + imm_b;
+            redirect_needed = imm_b != instruction_bytes;
+          end
+          1: if (a != b) begin
+            next_pc = pc_q + imm_b;
+            redirect_needed = imm_b != instruction_bytes;
+          end
+          4: if ($signed(a) < $signed(b)) begin
+            next_pc = pc_q + imm_b;
+            redirect_needed = imm_b != instruction_bytes;
+          end
+          5: if ($signed(a) >= $signed(b)) begin
+            next_pc = pc_q + imm_b;
+            redirect_needed = imm_b != instruction_bytes;
+          end
+          6: if (a < b) begin
+            next_pc = pc_q + imm_b;
+            redirect_needed = imm_b != instruction_bytes;
+          end
+          7: if (a >= b) begin
+            next_pc = pc_q + imm_b;
+            redirect_needed = imm_b != instruction_bytes;
+          end
           default: legal = 0;
         endcase
       end
@@ -300,6 +366,7 @@ module mcu_core #(
             end
             32'h3020_0073: begin
               next_pc = mepc_q;
+              redirect_needed = 1;
               legal = machine_q;
               return_trap = 1;
             end
@@ -327,7 +394,10 @@ module mcu_core #(
     cause = decode_cause;
     trap_value = decode_trap_value;
     // Exception priority follows the instruction's architectural order.
-    if (fetch_fault_q || second_fault_q || !instruction_pmp_ok) begin
+    if (deferred_fault_q) begin
+      cause = store ? 32'd7 : 32'd5;
+      trap_value = address;
+    end else if (fetch_fault_q || second_fault_q || !instruction_pmp_ok) begin
       cause = 1;
       trap_value = fetch_fault_q ? pc_q : pc_q + 32'd2;
     end else if (compressed_q && compressed_illegal) begin
@@ -336,7 +406,7 @@ module mcu_core #(
     end else if (legal && mem && misaligned) begin
       cause = store ? 32'd6 : 32'd4;
       trap_value = address;
-    end else if (legal && mem && (!pmp_allow[0] || (d_ready_i && d_fault_i))) begin
+    end else if (legal && mem && (!pmp_allow[0] || (!split_read && d_ready_i && d_fault_i))) begin
       cause = store ? 32'd7 : 32'd5;
       trap_value = address;
     end
@@ -359,47 +429,54 @@ module mcu_core #(
     endcase
   end
 
-  logic [31:0] shifted_read;
-  assign shifted_read = d_rdata_i >> {address[1:0], 3'b000};
-  always_comb begin
-    case (funct3)
-      0: load_value = {{24{shifted_read[7]}}, shifted_read[7:0]};
-      1: load_value = {{16{shifted_read[15]}}, shifted_read[15:0]};
-      4: load_value = {24'b0, shifted_read[7:0]};
-      5: load_value = {16'b0, shifted_read[15:0]};
-      default: load_value = shifted_read;
+  function automatic logic [31:0] load_data(
+    input logic [31:0] word_value, input logic [1:0] lane, input logic [2:0] kind
+  );
+    logic [31:0] shifted;
+    shifted = word_value >> {lane, 3'b000};
+    case (kind)
+      0: return {{24{shifted[7]}}, shifted[7:0]};
+      1: return {{16{shifted[15]}}, shifted[15:0]};
+      4: return {24'b0, shifted[7:0]};
+      5: return {16'b0, shifted[15:0]};
+      default: return shifted;
     endcase
-  end
+  endfunction
+  assign load_value = load_data(d_rdata_i, address[1:0], funct3);
+  assign wb_read = load_data(sram_rsp_data_i, wb_address_q[1:0], wb_funct3_q);
 
-  assign d_valid_o = rst_ni && valid_q && !interrupt_take && legal && mem &&
+  assign d_valid_o = rst_ni && valid_q && !irq_boundary && x_ready && legal && mem &&
                      !fetch_fault_q && !second_fault_q && !(compressed_q && compressed_illegal) &&
-                     !misaligned && pmp_allow[0] && instruction_pmp_ok;
+                     !misaligned && pmp_allow[0] && instruction_pmp_ok && !deferred_fault_q;
   assign d_write_o = store;
   assign d_addr_o = address;
   assign d_strb_o = store ? byte_mask << address[1:0] : 4'b0;
   assign d_wdata_o = b << {address[1:0], 3'b000};
-  assign exception = !legal || fetch_fault_q || second_fault_q || !instruction_pmp_ok ||
+  assign exception = deferred_fault_q || !legal || fetch_fault_q || second_fault_q || !instruction_pmp_ok ||
                      (compressed_q && compressed_illegal) ||
-                     (mem && (misaligned || !pmp_allow[0] || (d_ready_i && d_fault_i)));
+                     (mem && (misaligned || !pmp_allow[0] || (!split_read && d_ready_i && d_fault_i)));
   assign div_start = rst_ni && valid_q && divide && !exception &&
-                     !interrupt_take && !div_busy && !div_done;
-  assign finish = rst_ni && valid_q && !interrupt_take && !exception &&
-                  (!mem || d_ready_i) && (!divide || div_done);
-  assign take_trap = interrupt_take || (rst_ni && valid_q && exception);
-  assign trap_cause_o = interrupt_take ? irq_cause : cause;
+                     !irq_boundary && x_ready && !div_busy && !div_done;
+  assign finish = rst_ni && valid_q && !irq_boundary && x_ready && !exception &&
+                  (!mem || split_read || d_ready_i) && (!divide || div_done);
+  assign take_trap = wb_fault || interrupt_take ||
+                     (rst_ni && valid_q && exception && (!PIPELINED || !wb_valid_q));
+  assign trap_cause_o = wb_fault ? 32'd5 : (interrupt_take ? irq_cause : cause);
   assign trap_valid_o = take_trap;
   assign trap_pc = {mtvec_q[31:2], 2'b0} +
                    ((interrupt_take && mtvec_q[0]) ? {25'b0, irq_cause[4:0], 2'b0} : 32'b0);
-  assign retire_valid_o = finish;
-  assign retire_pc_o = pc_q;
-  assign retire_insn_o = compressed_q ? {16'b0, raw_q[15:0]} : raw_q;
-  assign retire_rd_o = reg_write ? rd : 5'b0;
-  assign retire_wdata_o = retire_rd_o == 0 ? 32'b0 : (mem ? load_value : result);
+  assign x_rd = reg_write ? rd : 5'b0;
+  assign x_value = x_rd == 0 ? 32'b0 : (mem ? load_value : result);
+  assign retire_valid_o = PIPELINED ? wb_retire : finish;
+  assign retire_pc_o = PIPELINED && (wb_retire || wb_fault) ? wb_pc_q : pc_q;
+  assign retire_insn_o = PIPELINED ? wb_raw_q : (compressed_q ? {16'b0, raw_q[15:0]} : raw_q);
+  assign retire_rd_o = PIPELINED ? wb_rd_q : x_rd;
+  assign retire_wdata_o = PIPELINED ? (wb_rd_q == 0 ? 32'b0 : (wb_load_q ? wb_read : wb_value_q)) : x_value;
 
   // Fetch sequentially alongside execution. The fetch port is a stateless probe.
   assign if_addr_o = valid_q ? sequential_pc : pc_q;
   assign fetch_probe = rst_ni && !sleeping_q && !take_trap &&
-                       (!valid_q || (finish && next_pc == sequential_pc && !sleep && !fence_i &&
+                       (!valid_q || (finish && (PIPELINED ? !redirect_needed : next_pc == sequential_pc) && !sleep && !fence_i &&
                         !return_trap && !(csr_do_write && (pmpcfg_select || pmpaddr_select))));
   assign if_valid_o = fetch_probe && pmp_allow[2];
 
@@ -410,6 +487,20 @@ module mcu_core #(
       sleeping_q <= 0;
       transaction_q <= 0;
       raw_q <= 0;
+      insn_q <= 0;
+      wb_rs1_match_q <= 0;
+      wb_rs2_match_q <= 0;
+      expand_error_q <= 0;
+      wb_valid_q <= 0;
+      deferred_fault_q <= 0;
+      wb_load_q <= 0;
+      wb_count_q <= 0;
+      wb_rd_q <= 0;
+      wb_pc_q <= 0;
+      wb_address_q <= 0;
+      wb_raw_q <= 0;
+      wb_value_q <= 0;
+      wb_funct3_q <= 0;
       compressed_q <= 0;
       fetch_fault_q <= 0;
       second_fault_q <= 0;
@@ -429,9 +520,15 @@ module mcu_core #(
       instret_q <= 0;
     end else begin
       if (!inhibit_q[0]) cycle_q <= cycle_q + 1'b1;
+      if (instret_increment) instret_q <= instret_q + 1'b1;
+      if (PIPELINED && (wb_retire || wb_fault)) wb_valid_q <= 0;
+      if (retire_valid_o && retire_rd_o != 0) registers[retire_rd_o] <= retire_wdata_o;
       if (sleeping_q && interrupt_pending) sleeping_q <= 0;
-      if (div_start || (d_valid_o && !d_ready_i)) transaction_q <= 1;
+      if (div_start || (d_valid_o && !split_read && !d_ready_i)) transaction_q <= 1;
+      if (PIPELINED && wb_valid_q && d_valid_o && !split_read && d_ready_i && d_fault_i)
+        deferred_fault_q <= 1;
       if (take_trap) begin
+        deferred_fault_q <= 0;
         valid_q <= 0;
         sleeping_q <= 0;
         transaction_q <= 0;
@@ -439,17 +536,27 @@ module mcu_core #(
         mpp_machine_q <= machine_q;
         mpie_q <= mie_enable_q;
         mie_enable_q <= 0;
-        mepc_q <= pc_q;
+        mepc_q <= wb_fault ? wb_pc_q : pc_q;
         mcause_q <= trap_cause_o;
-        mtval_q <= interrupt_take ? 0 : trap_value;
+        mtval_q <= wb_fault ? wb_address_q : (interrupt_take ? 0 : trap_value);
         pc_q <= trap_pc;
       end else begin
         if (finish) begin
           valid_q <= 0;
           transaction_q <= 0;
           pc_q <= next_pc;
-          if (!inhibit_q[2]) instret_q <= instret_q + 1'b1;
-          if (retire_rd_o != 0) registers[rd] <= retire_wdata_o;
+          if (PIPELINED) begin
+            wb_valid_q <= 1;
+            wb_load_q <= split_issue;
+            wb_count_q <= !inhibit_q[2] &&
+                          !(csr_do_write && (csr == 12'hb02 || csr == 12'hb82));
+            wb_pc_q <= pc_q;
+            wb_raw_q <= compressed_q ? {16'b0, raw_q[15:0]} : raw_q;
+            wb_rd_q <= x_rd;
+            wb_value_q <= x_value;
+            wb_address_q <= address;
+            wb_funct3_q <= funct3;
+          end
           if (sleep && !interrupt_pending) sleeping_q <= 1;
           if (return_trap) begin
             machine_q <= mpp_machine_q;
@@ -484,12 +591,20 @@ module mcu_core #(
         if (pmp_blocked_fetch) begin
           valid_q <= 1;
           raw_q <= 32'h0000_0001;
+          insn_q <= 32'h0000_0013;
+          wb_rs1_match_q <= 0;
+          wb_rs2_match_q <= 0;
+          expand_error_q <= 0;
           compressed_q <= 1;
           fetch_fault_q <= 1;
           second_fault_q <= 0;
         end else if (if_valid_o && if_ready_i) begin
           valid_q <= 1;
           raw_q <= if_data_i;
+          insn_q <= fetched_insn;
+          wb_rs1_match_q <= incoming_wb_rd != 0 && incoming_wb_rd == fetched_insn[19:15];
+          wb_rs2_match_q <= incoming_wb_rd != 0 && incoming_wb_rd == fetched_insn[24:20];
+          expand_error_q <= expand_error;
           compressed_q <= if_data_i[1:0] != 2'b11;
           fetch_fault_q <= if_fault_i[0];
           second_fault_q <= if_data_i[1:0] == 2'b11 && if_fault_i[1];
@@ -503,18 +618,28 @@ module mcu_core #(
     if (!formal_past_valid) assume (!rst_ni);
     if (formal_past_valid && rst_ni) begin
       assert (!(retire_valid_o && trap_valid_o));
+      if (PIPELINED) begin
+        if (sram_rsp_valid_i) assume (wb_valid_q && wb_load_q);
+        assert (!wb_fault || (!d_valid_o && !finish));
+        assert (!wb_valid_q || !load_dependency || !finish);
+        assert (!split_issue || !wb_valid_q || wb_retire);
+        if (valid_q && wb_valid_q) begin
+          assert (wb_rs1_match_q == (wb_rd_q != 0 && wb_rd_q == rs1));
+          assert (wb_rs2_match_q == (wb_rd_q != 0 && wb_rd_q == rs2));
+        end
+      end
       assert (!if_valid_o || !if_addr_o[0]);
       assert (!retire_valid_o || !retire_pc_o[0]);
       assert (retire_rd_o != 0 || retire_wdata_o == 0);
       assert (!d_valid_o || (!misaligned && pmp_allow[0] && instruction_pmp_ok));
       assert (!if_valid_o || pmp_allow[2]);
-      assert (!retire_valid_o || pmp_allow[1]);
+      assert (PIPELINED || !retire_valid_o || pmp_allow[1]);
       if ($past(rst_ni && pmp_blocked_fetch)) begin
         assert (valid_q);
         assert (fetch_fault_q);
       end
       assert (!d_valid_o || !trap_valid_o || (!d_write_o || d_fault_i));
-      if ($past(rst_ni && d_valid_o && !d_ready_i)) begin
+      if ($past(rst_ni && d_valid_o && !split_read && !d_ready_i)) begin
         assert (d_valid_o);
         assert (d_addr_o == $past(d_addr_o));
         assert (d_write_o == $past(d_write_o));
