@@ -24,6 +24,7 @@ python sim/regress.py --soc --skip-build --coremark-only --coremark ../coremark 
 mkdir -p build
 yosys -m slang -s formal/core.ys
 yosys -m slang -s formal/peripherals.ys
+yosys -m slang -s formal/pmp_equivalence.ys
 yosys -m slang -s synth/soc.ys
 python sim/regress.py --sim iverilog --soc --directed-only --gate-netlist build/mcu_soc_gate.v
 ```
@@ -45,7 +46,7 @@ Nangate45 typical Liberty는 `build/nangate45.lib`에 둡니다. 매핑 결과�
 ```sh
 yosys -m slang -s synth/nangate45_soc.ys
 yosys -m slang -s synth/ecp5.ys
-nextpnr-ecp5 --85k --package CABGA756 --speed 8 --json build/mcu_soc_ecp5.json --textcfg build/prototype-ecp5.config --lpf-allow-unconstrained --freq 20 --router router2 --report build/prototype-ecp5-report.json
+nextpnr-ecp5 --85k --package CABGA756 --speed 8 --json build/mcu_soc_ecp5.json --textcfg build/prototype-ecp5.config --lpf-allow-unconstrained --freq 20 --report build/prototype-ecp5-report.json
 ```
 
 Windows용 Verilator 패키지가 `/usr/bin/g++`를 지정하면 MinGW 도구를 PATH에 넣고 `VERILATOR_ROOT`를 슬래시 경로로 설정한 뒤 `MAKEFLAGS=CXX=g++ CC=gcc LINK=g++`를 환경 변수로 지정합니다. Windows Yosys ABC가 비ASCII 임시 경로에서 실패하면 ASCII 작업 경로와 TEMP/TMP를 사용합니다.

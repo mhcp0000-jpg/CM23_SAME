@@ -1,0 +1,403 @@
+{
+  "rtl_commit": "0e4bd7f9c58badc9e70d5721efc418933ca6f5bf",
+  "verification_scope": "pre-silicon prototype",
+  "directed_cycles": {
+    "soc_zero": 452,
+    "soc_wait": 504,
+    "pmp_zero": 448,
+    "pmp_wait": 659
+  },
+  "riscv_tests": {
+    "verilator_waitstates": {
+      "passed": 57,
+      "expected_failures": [
+        "rv32ui-ma_data"
+      ],
+      "selected": 58
+    },
+    "iverilog_zero_waitstates": {
+      "passed": 57,
+      "expected_failures": [
+        "rv32ui-ma_data"
+      ],
+      "selected": 58
+    }
+  },
+  "act_sail_signatures": {
+    "rv32i_m_zca_zifencei": {
+      "passed": 74,
+      "selected": 74,
+      "failed": []
+    },
+    "pmp": {
+      "passed": 56,
+      "selected": 56,
+      "failed": []
+    }
+  },
+  "sail_retirements_matched": 21082,
+  "python_integer_cases": 3186,
+  "pmp_reference_vectors": 120000,
+  "coverage": {
+    "samples": 193,
+    "modules": {
+      "rtl/mcu_clint.sv": {
+        "toggle": {
+          "hit": 432,
+          "points": 564,
+          "zero_hit_lines": [
+            5,
+            14
+          ]
+        },
+        "line": {
+          "hit": 17,
+          "points": 17
+        },
+        "branch": {
+          "hit": 8,
+          "points": 8
+        }
+      },
+      "rtl/mcu_core.sv": {
+        "toggle": {
+          "hit": 3511,
+          "points": 4492,
+          "zero_hit_lines": [
+            4,
+            6,
+            19,
+            21,
+            27,
+            30,
+            32,
+            33,
+            38,
+            39,
+            40,
+            41,
+            50,
+            51,
+            52,
+            89,
+            92
+          ]
+        },
+        "line": {
+          "hit": 97,
+          "points": 97
+        },
+        "branch": {
+          "hit": 108,
+          "points": 108
+        }
+      },
+      "rtl/mcu_divider.sv": {
+        "toggle": {
+          "hit": 805,
+          "points": 806,
+          "zero_hit_lines": [
+            2
+          ]
+        },
+        "branch": {
+          "hit": 22,
+          "points": 22
+        },
+        "line": {
+          "hit": 2,
+          "points": 2
+        }
+      },
+      "rtl/mcu_plic.sv": {
+        "toggle": {
+          "hit": 181,
+          "points": 330,
+          "zero_hit_lines": [
+            5,
+            9,
+            10,
+            14,
+            15,
+            16,
+            17
+          ]
+        },
+        "line": {
+          "hit": 17,
+          "points": 17
+        },
+        "branch": {
+          "hit": 16,
+          "points": 16
+        }
+      },
+      "rtl/mcu_pmp.sv": {
+        "toggle": {
+          "hit": 1373,
+          "points": 2668,
+          "zero_hit_lines": [
+            7,
+            8,
+            9,
+            10,
+            11,
+            13,
+            17,
+            20,
+            21,
+            24,
+            25,
+            26
+          ]
+        },
+        "line": {
+          "hit": 16,
+          "points": 16
+        },
+        "branch": {
+          "hit": 9,
+          "points": 10,
+          "zero_hit_lines": [
+            185
+          ]
+        }
+      },
+      "rtl/mcu_soc.sv": {
+        "toggle": {
+          "hit": 687,
+          "points": 884,
+          "zero_hit_lines": [
+            6,
+            7,
+            9,
+            20,
+            22,
+            26,
+            27
+          ]
+        },
+        "line": {
+          "hit": 3,
+          "points": 3
+        },
+        "branch": {
+          "hit": 4,
+          "points": 4
+        }
+      },
+      "rtl/rv_c_expander.sv": {
+        "line": {
+          "hit": 43,
+          "points": 48,
+          "zero_hit_lines": [
+            225,
+            228,
+            231,
+            254,
+            330
+          ]
+        },
+        "branch": {
+          "hit": 12,
+          "points": 20,
+          "zero_hit_lines": [
+            108,
+            127,
+            150,
+            208,
+            233,
+            274,
+            318
+          ]
+        },
+        "toggle": {
+          "hit": 235,
+          "points": 250,
+          "zero_hit_lines": [
+            5,
+            70,
+            71,
+            72,
+            75,
+            76
+          ]
+        }
+      }
+    }
+  },
+  "formal": {
+    "core_pmp_control_bmc_steps": 8,
+    "core_abstraction": "arbitrary multiplier result",
+    "clint_plic_bmc_steps": 12,
+    "clint_plic_temporal_induction": true,
+    "pmp_equivalence_exhaustive_entries": 2
+  },
+  "generic_synthesis": {
+    "top": "mcu_soc",
+    "cells": 48884,
+    "structural_errors": 0
+  },
+  "nangate45": {
+    "area_um2": 48149.192,
+    "abc_comb_delay_ps": 3251.47
+  },
+  "coremark": {
+    "cycles": 208215932,
+    "instructions": 184450686,
+    "iterations": 640,
+    "ipc": 0.8858624997053539,
+    "coremark_per_mhz": 3.0737321292013333,
+    "status": 1,
+    "modeled_clock_hz": 20000000,
+    "modeled_seconds": 10.4107966,
+    "optimization": "-O2",
+    "crc": [
+      "0xe9f5",
+      "0xe714",
+      "0x1fd7",
+      "0x8e3a",
+      "0x382f"
+    ]
+  },
+  "rtl_sha256_lf": {
+    "rtl/mcu_clint.sv": "1ca4c6c952d5120f168d144dd67c0e4131e22d8a3552092409ba53079e538823",
+    "rtl/mcu_core.sv": "1deb9721dece99424084e57d234699cb6526b3dcf2eba585796da642646b36c1",
+    "rtl/mcu_divider.sv": "fe1bbd1ea46a1d2a986765ab512604e81c76d55f3158a3ddf39adf5673221ef9",
+    "rtl/mcu_plic.sv": "e217754b8e64d7c9204669a4ce0541960d73c900a850b7d1062a5233328a24d9",
+    "rtl/mcu_pmp.sv": "b691d8eb1cd6957542c2f1d0c599652ca3b612bb02065a1560db384a72dbb1d1",
+    "rtl/mcu_soc.sv": "065f852418326cfba689dc456efadf1f4a7247b9c2cec52cd75820d9392f693c",
+    "rtl/rv_c_expander.sv": "f076edabe62ba5321d1eb9ee7a66147444a233036f3a01629d9f85dc7195cb01"
+  },
+  "gate_simulation": {
+    "simulator": "Icarus Verilog 12.0",
+    "model": "four-state generic gate netlist, zero-delay",
+    "cycles": {
+      "soc_zero": 452,
+      "soc_wait": 504,
+      "pmp_zero": 448,
+      "pmp_wait": 659
+    }
+  },
+  "ecp5": {
+    "part": "LFE5U-85F CABGA756 speed grade 8",
+    "router": "router1",
+    "auto_pins": true,
+    "fmax_mhz": 30.34625244140625,
+    "target_mhz": 20,
+    "utilization": {
+      "ALU54B": {
+        "available": 78,
+        "used": 0
+      },
+      "CLKDIVF": {
+        "available": 4,
+        "used": 0
+      },
+      "DCCA": {
+        "available": 56,
+        "used": 1
+      },
+      "DCSC": {
+        "available": 2,
+        "used": 0
+      },
+      "DCUA": {
+        "available": 2,
+        "used": 0
+      },
+      "DDRDLL": {
+        "available": 4,
+        "used": 0
+      },
+      "DLLDELD": {
+        "available": 8,
+        "used": 0
+      },
+      "DP16KD": {
+        "available": 208,
+        "used": 0
+      },
+      "DQSBUFM": {
+        "available": 14,
+        "used": 0
+      },
+      "DTR": {
+        "available": 1,
+        "used": 0
+      },
+      "ECLKBRIDGECS": {
+        "available": 2,
+        "used": 0
+      },
+      "ECLKSYNCB": {
+        "available": 10,
+        "used": 0
+      },
+      "EHXPLLL": {
+        "available": 4,
+        "used": 0
+      },
+      "EXTREFB": {
+        "available": 2,
+        "used": 0
+      },
+      "GSR": {
+        "available": 1,
+        "used": 0
+      },
+      "IOLOGIC": {
+        "available": 224,
+        "used": 0
+      },
+      "JTAGG": {
+        "available": 1,
+        "used": 0
+      },
+      "MULT18X18D": {
+        "available": 156,
+        "used": 4
+      },
+      "OSCG": {
+        "available": 1,
+        "used": 0
+      },
+      "PCSCLKDIV": {
+        "available": 2,
+        "used": 0
+      },
+      "SEDGA": {
+        "available": 1,
+        "used": 0
+      },
+      "SIOLOGIC": {
+        "available": 141,
+        "used": 0
+      },
+      "TRELLIS_COMB": {
+        "available": 83640,
+        "used": 13158
+      },
+      "TRELLIS_ECLKBUF": {
+        "available": 8,
+        "used": 0
+      },
+      "TRELLIS_FF": {
+        "available": 83640,
+        "used": 1044
+      },
+      "TRELLIS_IO": {
+        "available": 365,
+        "used": 319
+      },
+      "TRELLIS_RAMW": {
+        "available": 10455,
+        "used": 32
+      },
+      "USRMCLK": {
+        "available": 1,
+        "used": 0
+      }
+    }
+  }
+}

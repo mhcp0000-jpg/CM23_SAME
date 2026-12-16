@@ -1,0 +1,4 @@
+read_slang --top pmp_equivalence rtl/mcu_pmp.sv formal/pmp_equivalence.sv
+prep -top pmp_equivalence -flatten
+chformal -lower
+sat -timeout 240 -prove-asserts -verify
