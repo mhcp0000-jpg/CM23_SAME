@@ -1,0 +1,5 @@
+read_slang --top mcu_core -f rtl/files.f
+synth -noabc -top mcu_core
+check -assert
+stat
+write_json build/mcu_core.json

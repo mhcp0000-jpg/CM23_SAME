@@ -1,0 +1,432 @@
+module mcu_core #(
+  parameter logic [31:0] RESET_PC = 32'h8000_0000
+) (
+  input  logic clk_i, rst_ni,
+  output logic if_valid_o,
+  output logic [31:0] if_addr_o,
+  input  logic if_ready_i,
+  // The low halfword starts at if_addr_o. Fault bits follow each halfword.
+  input  logic [31:0] if_data_i,
+  input  logic [1:0] if_fault_i,
+  output logic d_valid_o, d_write_o,
+  output logic [31:0] d_addr_o, d_wdata_o,
+  output logic [3:0] d_strb_o,
+  input  logic d_ready_i, d_fault_i,
+  input  logic [31:0] d_rdata_i,
+  input  logic irq_software_i, irq_timer_i, irq_external_i,
+  output logic retire_valid_o, trap_valid_o,
+  output logic [31:0] retire_pc_o, retire_insn_o, retire_wdata_o,
+  output logic [4:0] retire_rd_o,
+  output logic [31:0] trap_cause_o
+);
+  logic [31:0] registers [1:31];
+  logic [31:0] pc_q, raw_q, insn, expanded, sequential_pc, next_pc;
+  logic valid_q, fetch_fault_q, second_fault_q, compressed_q, compressed_illegal;
+  logic sleeping_q, transaction_q;
+  logic [31:0] mtvec_q, mscratch_q, mepc_q, mcause_q, mtval_q, mie_q, mip;
+  logic mie_enable_q, mpie_q;
+  logic [2:0] inhibit_q;
+  logic [63:0] cycle_q, instret_q;
+  logic [31:0] a, b, imm_i, imm_s, imm_b, imm_j, result, address, load_value, trap_value;
+  logic [4:0] rs1, rs2, rd;
+  logic [2:0] funct3;
+  logic [6:0] funct7;
+  logic [11:0] csr;
+  logic [31:0] csr_old, csr_new, csr_operand;
+  logic csr_known, csr_write, csr_do_write;
+  logic legal, reg_write, mem, store, divide, return_trap, sleep, fence_i;
+  logic exception, interrupt_pending, interrupt_take, finish, take_trap;
+  logic [31:0] cause, irq_cause, trap_pc;
+  logic [31:0] pending, decode_cause, decode_trap_value;
+  logic [3:0] byte_mask;
+  logic misaligned;
+  logic div_busy, div_done, div_start;
+  logic [31:0] div_result;
+  logic signed [32:0] mul_a, mul_b;
+  logic signed [65:0] product;
+
+  rv_c_expander #(.XLEN(32)) u_compressed (
+    .compressed_i(raw_q[15:0]), .instruction_o(expanded), .illegal_o(compressed_illegal)
+  );
+  mcu_divider u_divider (
+    .clk_i, .rst_ni, .start_i(div_start), .signed_i(!funct3[0]),
+    .remainder_i(funct3[1]), .lhs_i(a), .rhs_i(b),
+    .busy_o(div_busy), .done_o(div_done), .result_o(div_result)
+  );
+
+  assign insn = compressed_q ? expanded : raw_q;
+  assign rs1 = insn[19:15];
+  assign rs2 = insn[24:20];
+  assign rd = insn[11:7];
+  assign funct3 = insn[14:12];
+  assign funct7 = insn[31:25];
+  assign csr = insn[31:20];
+  assign a = rs1 == 0 ? 0 : registers[rs1];
+  assign b = rs2 == 0 ? 0 : registers[rs2];
+  assign imm_i = {{20{insn[31]}}, insn[31:20]};
+  assign imm_s = {{20{insn[31]}}, insn[31:25], insn[11:7]};
+  assign imm_b = {{19{insn[31]}}, insn[31], insn[7], insn[30:25], insn[11:8], 1'b0};
+  assign imm_j = {{11{insn[31]}}, insn[31], insn[19:12], insn[20], insn[30:21], 1'b0};
+  assign sequential_pc = pc_q + (compressed_q ? 32'd2 : 32'd4);
+  assign mul_a = $signed({(funct3 != 3'b011) && a[31], a});
+  assign mul_b = $signed({(funct3 < 3'b010) && b[31], b});
+  assign product = mul_a * mul_b;
+
+  assign mip = {20'b0, irq_external_i, 3'b0, irq_timer_i, 3'b0, irq_software_i, 3'b0};
+  assign pending = mip & mie_q;
+  assign interrupt_pending = |pending;
+  assign irq_cause = pending[11] ? 32'h8000_000b :
+                     pending[3] ? 32'h8000_0003 : 32'h8000_0007;
+  assign interrupt_take = rst_ni && mie_enable_q && interrupt_pending && !transaction_q;
+
+  always_comb begin
+    csr_known = 1;
+    case (csr)
+      12'h300: csr_old = {19'b0, 2'b11, 3'b0, mpie_q, 3'b0, mie_enable_q, 3'b0};
+      12'h301: csr_old = 32'h4000_1104;
+      12'h304: csr_old = mie_q;
+      12'h305: csr_old = mtvec_q;
+      12'h310: csr_old = 0;
+      12'h320: csr_old = {29'b0, inhibit_q};
+      12'h340: csr_old = mscratch_q;
+      12'h341: csr_old = mepc_q;
+      12'h342: csr_old = mcause_q;
+      12'h343: csr_old = mtval_q;
+      12'h344: csr_old = mip;
+      12'hb00: csr_old = cycle_q[31:0];
+      12'hb02: csr_old = instret_q[31:0];
+      12'hb80: csr_old = cycle_q[63:32];
+      12'hb82: csr_old = instret_q[63:32];
+      12'hf11, 12'hf12, 12'hf13, 12'hf14, 12'hf15: csr_old = 0;
+      default: begin
+        csr_old = 0;
+        csr_known = 0;
+      end
+    endcase
+  end
+
+  assign csr_operand = funct3[2] ? {27'b0, rs1} : a;
+  assign csr_write = funct3[1:0] == 2'b01 || rs1 != 0;
+  always_comb begin
+    case (funct3[1:0])
+      2'b10: csr_new = csr_old | csr_operand;
+      2'b11: csr_new = csr_old & ~csr_operand;
+      default: csr_new = csr_operand;
+    endcase
+  end
+
+  always_comb begin
+    legal = 1;
+    reg_write = 0;
+    mem = 0;
+    store = 0;
+    divide = 0;
+    sleep = 0;
+    fence_i = 0;
+    return_trap = 0;
+    csr_do_write = 0;
+    result = 0;
+    next_pc = sequential_pc;
+    decode_cause = 2;
+    decode_trap_value = compressed_q ? {16'b0, raw_q[15:0]} : raw_q;
+    case (insn[6:0])
+      7'h37: begin
+        reg_write = 1;
+        result = {insn[31:12], 12'b0};
+      end
+      7'h17: begin
+        reg_write = 1;
+        result = pc_q + {insn[31:12], 12'b0};
+      end
+      7'h6f: begin
+        reg_write = 1;
+        result = sequential_pc;
+        next_pc = pc_q + imm_j;
+      end
+      7'h67: begin
+        legal = funct3 == 0;
+        reg_write = 1;
+        result = sequential_pc;
+        next_pc = address & 32'hffff_fffe;
+      end
+      7'h63: begin
+        case (funct3)
+          0: if (a == b) next_pc = pc_q + imm_b;
+          1: if (a != b) next_pc = pc_q + imm_b;
+          4: if ($signed(a) < $signed(b)) next_pc = pc_q + imm_b;
+          5: if ($signed(a) >= $signed(b)) next_pc = pc_q + imm_b;
+          6: if (a < b) next_pc = pc_q + imm_b;
+          7: if (a >= b) next_pc = pc_q + imm_b;
+          default: legal = 0;
+        endcase
+      end
+      7'h03: begin
+        legal = funct3 <= 2 || funct3 == 4 || funct3 == 5;
+        mem = 1;
+        reg_write = 1;
+
+      end
+      7'h23: begin
+        legal = funct3 <= 2;
+        mem = 1;
+        store = 1;
+
+      end
+      7'h13: begin
+        reg_write = 1;
+        case (funct3)
+          0: result = address;
+          1: begin
+            legal = funct7 == 0;
+            result = a << rs2;
+          end
+          2: result = {31'b0, $signed(a) < $signed(imm_i)};
+          3: result = {31'b0, a < imm_i};
+          4: result = a ^ imm_i;
+          5: begin
+            legal = funct7 == 0 || funct7 == 7'h20;
+            if (funct7[5]) result = $unsigned($signed(a) >>> rs2);
+            else result = a >> rs2;
+          end
+          6: result = a | imm_i;
+          7: result = a & imm_i;
+        endcase
+      end
+      7'h33: begin
+        reg_write = 1;
+        if (funct7 == 1) begin
+          divide = funct3[2];
+          case (funct3)
+            0: result = product[31:0];
+            1, 2, 3: result = product[63:32];
+            default: result = div_result;
+          endcase
+        end else begin
+          legal = funct7 == 0 || (funct7 == 7'h20 && (funct3 == 0 || funct3 == 5));
+          case (funct3)
+            0: result = funct7[5] ? a - b : a + b;
+            1: result = a << b[4:0];
+            2: result = {31'b0, $signed(a) < $signed(b)};
+            3: result = {31'b0, a < b};
+            4: result = a ^ b;
+            5: begin
+              if (funct7[5]) result = $unsigned($signed(a) >>> b[4:0]);
+              else result = a >> b[4:0];
+            end
+            6: result = a | b;
+            7: result = a & b;
+          endcase
+        end
+      end
+      7'h0f: begin
+        legal = funct3 == 0 || funct3 == 1;
+        fence_i = funct3 == 1;
+      end
+      7'h73: begin
+        if (funct3 == 0) begin
+          case (insn)
+            32'h0000_0073, 32'h0010_0073: begin
+              legal = 0;
+              decode_cause = insn[20] ? 32'd3 : 32'd11;
+              decode_trap_value = insn[20] ? pc_q : 0;
+            end
+            32'h3020_0073: begin
+              next_pc = mepc_q;
+              return_trap = 1;
+            end
+            32'h1050_0073: sleep = 1;
+            default: legal = 0;
+          endcase
+        end else begin
+          legal = funct3 != 4 && csr_known && !(csr_write && csr[11:10] == 3);
+          csr_do_write = csr_write;
+          reg_write = 1;
+          result = csr_old;
+        end
+      end
+      default: legal = 0;
+    endcase
+
+  end
+
+  assign address = a + (insn[6:0] == 7'h23 ? imm_s : imm_i);
+
+  always_comb begin
+    cause = decode_cause;
+    trap_value = decode_trap_value;
+    // Exception priority follows the instruction's architectural order.
+    if (fetch_fault_q || second_fault_q) begin
+      cause = 1;
+      trap_value = fetch_fault_q ? pc_q : pc_q + 32'd2;
+    end else if (compressed_q && compressed_illegal) begin
+        trap_value = {16'b0, raw_q[15:0]};
+    end else if (legal && mem && misaligned) begin
+      cause = store ? 32'd6 : 32'd4;
+      trap_value = address;
+    end else if (legal && mem && d_ready_i && d_fault_i) begin
+      cause = store ? 32'd7 : 32'd5;
+      trap_value = address;
+    end
+  end
+
+  always_comb begin
+    case (funct3[1:0])
+      0: begin
+        byte_mask = 4'b0001;
+        misaligned = 0;
+      end
+      1: begin
+        byte_mask = 4'b0011;
+        misaligned = address[0];
+      end
+      default: begin
+        byte_mask = 4'b1111;
+        misaligned = |address[1:0];
+      end
+    endcase
+  end
+
+  logic [31:0] shifted_read;
+  assign shifted_read = d_rdata_i >> {address[1:0], 3'b000};
+  always_comb begin
+    case (funct3)
+      0: load_value = {{24{shifted_read[7]}}, shifted_read[7:0]};
+      1: load_value = {{16{shifted_read[15]}}, shifted_read[15:0]};
+      4: load_value = {24'b0, shifted_read[7:0]};
+      5: load_value = {16'b0, shifted_read[15:0]};
+      default: load_value = shifted_read;
+    endcase
+  end
+
+  assign d_valid_o = rst_ni && valid_q && !interrupt_take && legal && mem &&
+                     !fetch_fault_q && !second_fault_q && !(compressed_q && compressed_illegal) &&
+                     !misaligned;
+  assign d_write_o = store;
+  assign d_addr_o = address;
+  assign d_strb_o = store ? byte_mask << address[1:0] : 4'b0;
+  assign d_wdata_o = b << {address[1:0], 3'b000};
+  assign exception = !legal || fetch_fault_q || second_fault_q ||
+                     (compressed_q && compressed_illegal) ||
+                     (mem && (misaligned || (d_ready_i && d_fault_i)));
+  assign div_start = rst_ni && valid_q && divide && !exception &&
+                     !interrupt_take && !div_busy && !div_done;
+  assign finish = rst_ni && valid_q && !interrupt_take && !exception &&
+                  (!mem || d_ready_i) && (!divide || div_done);
+  assign take_trap = interrupt_take || (rst_ni && valid_q && exception);
+  assign trap_cause_o = interrupt_take ? irq_cause : cause;
+  assign trap_valid_o = take_trap;
+  assign trap_pc = {mtvec_q[31:2], 2'b0} +
+                   ((interrupt_take && mtvec_q[0]) ? {25'b0, irq_cause[4:0], 2'b0} : 32'b0);
+  assign retire_valid_o = finish;
+  assign retire_pc_o = pc_q;
+  assign retire_insn_o = compressed_q ? {16'b0, raw_q[15:0]} : raw_q;
+  assign retire_rd_o = reg_write ? rd : 5'b0;
+  assign retire_wdata_o = retire_rd_o == 0 ? 32'b0 : (mem ? load_value : result);
+
+  // Fetch sequentially alongside execution. The fetch port is a stateless probe.
+  assign if_addr_o = valid_q ? sequential_pc : pc_q;
+  assign if_valid_o = rst_ni && !sleeping_q && !take_trap &&
+                      (!valid_q || (finish && next_pc == sequential_pc && !sleep && !fence_i));
+
+  always_ff @(posedge clk_i) begin
+    if (!rst_ni) begin
+      pc_q <= RESET_PC;
+      valid_q <= 0;
+      sleeping_q <= 0;
+      transaction_q <= 0;
+      raw_q <= 0;
+      compressed_q <= 0;
+      fetch_fault_q <= 0;
+      second_fault_q <= 0;
+      mtvec_q <= 0;
+      mscratch_q <= 0;
+      mepc_q <= 0;
+      mcause_q <= 0;
+      mtval_q <= 0;
+      mie_q <= 0;
+      mie_enable_q <= 0;
+      mpie_q <= 0;
+      inhibit_q <= 0;
+      cycle_q <= 0;
+      instret_q <= 0;
+    end else begin
+      if (!inhibit_q[0]) cycle_q <= cycle_q + 1'b1;
+      if (sleeping_q && interrupt_pending) sleeping_q <= 0;
+      if (div_start || (d_valid_o && !d_ready_i)) transaction_q <= 1;
+      if (take_trap) begin
+        valid_q <= 0;
+        sleeping_q <= 0;
+        transaction_q <= 0;
+        mpie_q <= mie_enable_q;
+        mie_enable_q <= 0;
+        mepc_q <= pc_q;
+        mcause_q <= trap_cause_o;
+        mtval_q <= interrupt_take ? 0 : trap_value;
+        pc_q <= trap_pc;
+      end else begin
+        if (finish) begin
+          valid_q <= 0;
+          transaction_q <= 0;
+          pc_q <= next_pc;
+          if (!inhibit_q[2]) instret_q <= instret_q + 1'b1;
+          if (retire_rd_o != 0) registers[rd] <= retire_wdata_o;
+          if (sleep && !interrupt_pending) sleeping_q <= 1;
+          if (return_trap) begin
+            mie_enable_q <= mpie_q;
+            mpie_q <= 1;
+          end
+          if (csr_do_write) begin
+            case (csr)
+              12'h300: begin
+                mie_enable_q <= csr_new[3];
+                mpie_q <= csr_new[7];
+              end
+              12'h304: mie_q <= csr_new & 32'h0000_0888;
+              12'h305: mtvec_q <= {csr_new[31:2], 1'b0, csr_new[1:0] == 1};
+              12'h320: inhibit_q <= csr_new[2:0] & 3'b101;
+              12'h340: mscratch_q <= csr_new;
+              12'h341: mepc_q <= {csr_new[31:1], 1'b0};
+              12'h342: mcause_q <= csr_new;
+              12'h343: mtval_q <= csr_new;
+              12'hb00: cycle_q <= {cycle_q[63:32], csr_new};
+              12'hb02: instret_q <= {instret_q[63:32], csr_new};
+              12'hb80: cycle_q <= {csr_new, cycle_q[31:0]};
+              12'hb82: instret_q <= {csr_new, instret_q[31:0]};
+              default: ;
+            endcase
+          end
+        end
+        if (if_valid_o && if_ready_i) begin
+          valid_q <= 1;
+          raw_q <= if_data_i;
+          compressed_q <= if_data_i[1:0] != 2'b11;
+          fetch_fault_q <= if_fault_i[0];
+          second_fault_q <= if_data_i[1:0] == 2'b11 && if_fault_i[1];
+        end
+      end
+    end
+  end
+`ifdef FORMAL
+  logic formal_past_valid = 0;
+  always @(posedge clk_i) begin
+    formal_past_valid <= 1;
+    if (!formal_past_valid) assume (!rst_ni);
+    if (formal_past_valid && rst_ni) begin
+      assert (!(retire_valid_o && trap_valid_o));
+      assert (!if_valid_o || !if_addr_o[0]);
+      assert (!retire_valid_o || !retire_pc_o[0]);
+      assert (retire_rd_o != 0 || retire_wdata_o == 0);
+      assert (!d_valid_o || !misaligned);
+      assert (!d_valid_o || !trap_valid_o || (!d_write_o || d_fault_i));
+      if ($past(rst_ni && d_valid_o && !d_ready_i)) begin
+        assert (d_valid_o);
+        assert (d_addr_o == $past(d_addr_o));
+        assert (d_write_o == $past(d_write_o));
+        assert (d_strb_o == $past(d_strb_o));
+        if (d_write_o) assert (d_wdata_o == $past(d_wdata_o));
+      end
+      if ($past(rst_ni && trap_valid_o)) assert (!valid_q);
+    end
+  end
+`endif
+endmodule

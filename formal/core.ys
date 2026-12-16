@@ -1,0 +1,7 @@
+read_slang --top mcu_core -D FORMAL -f rtl/files.f
+prep -top mcu_core -flatten
+memory_map
+opt_clean
+async2sync
+chformal -lower
+sat -seq 10 -set-assumes -prove-asserts -verify
