@@ -17,10 +17,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 from oracle import generate
 
 
-def command(args, **kwargs):
+def command(args, *, timeout=240):
     return subprocess.check_output(
         [str(arg) for arg in args], cwd=ROOT, text=True,
-        stderr=subprocess.STDOUT, timeout=240, **kwargs,
+        stderr=subprocess.STDOUT, timeout=timeout,
     )
 
 
@@ -75,16 +75,20 @@ def simulate(args, elf, *, wait=False, tohost=None, trace=False, limit=2_000_000
     extra = [f"+image={image.relative_to(ROOT).as_posix()}", f"+max={limit}"]
     if wait:
         extra.append("+waitstates")
+    if args.coverage_dir:
+        suffix = "wait" if wait else "zero"
+        data = args.coverage_dir / f"{elf.stem}-{suffix}.dat"
+        extra.append(f"+verilator+coverage+file+{data.as_posix()}")
     if tohost:
         extra.append(f"+tohost={tohost}")
     if trace:
         extra.append(f"+trace={elf.with_suffix('.trace').relative_to(ROOT).as_posix()}")
     if args.sim == "iverilog":
-        runner = [args.vvp, Path("build/mcu.vvp")]
+        runner = [args.vvp, args.binary_dir / "mcu.vvp"]
     else:
         suffix = ".exe" if os.name == "nt" else ""
-        runner = [BUILD_ROOT / "vlt" / f"Vmcu_tb{suffix}"]
-    result = command([*runner, *extra])
+        runner = [args.binary_dir / f"Vmcu_tb{suffix}"]
+    result = command([*runner, *extra], timeout=args.sim_timeout)
     if "PASS cycles=" not in result:
         raise RuntimeError(result)
     return result
@@ -134,7 +138,7 @@ def compare_sail(args, elf):
     return len(rtl)
 
 
-def upstream(args):
+def upstream(args, *, wait=False):
     vendor = args.riscv_tests.resolve()
     report = {}
     for suite in ("rv32ui", "rv32um", "rv32uc", "rv32mi"):
@@ -143,18 +147,19 @@ def upstream(args):
         selected = makefrag.split(f"{suite}_sc_tests =", 1)[1].split("\n\n", 1)[0]
         names = selected.replace(chr(92), "").split()
         if suite == "rv32mi":
-            names = ["illegal", "shamt", "lw-misaligned", "lh-misaligned", "sw-misaligned", "sh-misaligned"]
+            names = ["illegal", "shamt", "lw-misaligned", "lh-misaligned", "sw-misaligned", "sh-misaligned", "pmpaddr"]
         for name in names:
             case = f"{suite}-{name}"
+            trace = BUILD / f"{case}.trace"
+            trace.unlink(missing_ok=True)
             try:
                 elf = build_firmware(args, case, [folder / f"{name}.S"], [
                     "-I", vendor / "env" / "p", "-I", vendor / "isa" / "macros" / "scalar",
                 ])
                 tohost = host_symbol(args, elf)
-                text = simulate(args, elf, tohost=tohost, trace=case == "rv32ui-ma_data")
+                text = simulate(args, elf, wait=wait, tohost=tohost, trace=case == "rv32ui-ma_data")
                 report[case] = re.search(r"PASS cycles=\d+", text)[0]
             except subprocess.CalledProcessError as error:
-                trace = BUILD / f"{case}.trace"
                 # This legacy test requires transparent unaligned accesses.
                 # Confirm the expected failure came from the aligned-only EEI.
                 if (
@@ -166,7 +171,8 @@ def upstream(args):
                 else:
                     report[case] = error.output
             print(case, report[case].splitlines()[0], flush=True)
-    (BUILD / "riscv-tests.json").write_text(json.dumps(report, indent=2) + "\n")
+    report_name = "riscv-tests-waitstates.json" if wait else "riscv-tests.json"
+    (BUILD / report_name).write_text(json.dumps(report, indent=2) + "\n")
     return all(text.startswith(("PASS", "XFAIL")) for text in report.values())
 
 
@@ -177,6 +183,7 @@ def coremark(args):
     )]
     flags = [args.optimize, "-fno-builtin", "-ffreestanding",
              "-DPERFORMANCE_RUN=1", f"-DITERATIONS={args.iterations}",
+             f"-DCOREMARK_CLOCK_HZ={args.coremark_clock_hz}ull",
              f'-DFLAGS_STR="{args.optimize} rv32imc_zicsr_zifencei ilp32"',
              "-Isw/coremark", "-I", source]
     elf = build_firmware(args, "coremark", ["sw/start.S", "sw/coremark/core_portme.c", *sources], flags)
@@ -192,6 +199,8 @@ def coremark(args):
     report = dict(
         cycles=cycles, instructions=instructions, iterations=count, ipc=instructions / cycles,
         coremark_per_mhz=count * 1_000_000 / cycles, status=status,
+        modeled_clock_hz=args.coremark_clock_hz,
+        modeled_seconds=cycles / args.coremark_clock_hz,
         optimization=args.optimize, crc=[f"0x{x:04x}" for x in (seed, lst, matrix, state, final)],
     )
     text = json.dumps(report, indent=2)
@@ -208,30 +217,76 @@ def main():
         parser.add_argument(f"--{tool}", default=os.environ.get(tool.upper(), default))
     parser.add_argument("--sail", type=Path)
     parser.add_argument("--sail-config", type=Path)
+    parser.add_argument("--gate-netlist", type=Path, help="simulate a synthesized mcu_soc Verilog netlist")
+    parser.add_argument("--soc", action="store_true", help="test the CLINT/PLIC SoC top")
+    parser.add_argument("--coverage", action="store_true", help="collect Verilator line and toggle coverage")
+    parser.add_argument("--directed-only", action="store_true", help="stop after directed assembly tests")
+    parser.add_argument("--build-dir", type=Path, help="isolate model and run artifacts under a build directory")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--riscv-tests", type=Path)
+    parser.add_argument("--upstream-waitstates", action="store_true",
+                        help="run the upstream ISA suite with I/D memory wait states")
+    parser.add_argument("--sim-timeout", type=int, default=240,
+                        help="host wall-clock limit in seconds for each RTL simulation")
     parser.add_argument("--coremark", type=Path)
     parser.add_argument("--optimize", choices=["-O2", "-O3", "-Os"], default="-O2")
     parser.add_argument("--iterations", type=int, default=2)
+    parser.add_argument("--coremark-clock-hz", type=int, default=100_000_000)
+    parser.add_argument("--coremark-only", action="store_true", help="run only the selected CoreMark workload")
     args = parser.parse_args()
     if bool(args.sail) != bool(args.sail_config):
         parser.error("--sail and --sail-config must be supplied together")
+    if args.coremark_clock_hz < 1:
+        parser.error("--coremark-clock-hz must be positive")
     if args.iterations < 1:
         parser.error("--iterations must be positive")
-    BUILD = BUILD_ROOT / args.sim
+    if args.coverage and args.sim != "verilator":
+        parser.error("--coverage requires --sim verilator")
+    if args.coremark_only and not args.coremark:
+        parser.error("--coremark-only requires --coremark")
+    if args.sim_timeout < 1:
+        parser.error("--sim-timeout must be positive")
+    if args.upstream_waitstates and not args.riscv_tests:
+        parser.error("--upstream-waitstates requires --riscv-tests")
+    if args.gate_netlist and not args.soc:
+        parser.error("--gate-netlist requires --soc")
+    variant = f"{args.sim}-soc" if args.soc else args.sim
+    if args.gate_netlist:
+        variant += "-gate"
+    BUILD = BUILD_ROOT / variant
+    args.binary_dir = Path("build") / f"{variant}-model"
+    if args.build_dir:
+        BUILD = (ROOT / args.build_dir).resolve()
+        if not BUILD.is_relative_to(BUILD_ROOT):
+            parser.error("--build-dir must be under build/")
+        args.binary_dir = BUILD.relative_to(ROOT) / "model"
     BUILD.mkdir(parents=True, exist_ok=True)
+    args.coverage_dir = BUILD.relative_to(ROOT) / "coverage" if args.coverage else None
+    if args.coverage_dir:
+        (ROOT / args.coverage_dir).mkdir(exist_ok=True)
+    (ROOT / args.binary_dir).mkdir(parents=True, exist_ok=True)
     files = ["-f", "rtl/files.f", "sim/mcu_tb.sv"]
+    if args.gate_netlist:
+        files = ["-DGATE_SIM", args.gate_netlist.resolve().relative_to(ROOT), "sim/mcu_tb.sv"]
     if not args.skip_build:
         if args.sim == "verilator":
             print(command([
                 args.verilator, "--binary", "--timing", "-j", "4", "--top-module",
-                "mcu_tb", "--Mdir", "build/vlt", *files,
+                "mcu_tb", "--Mdir", args.binary_dir, f"-GSOC={int(args.soc)}",
+                *(["--coverage-line", "--coverage-toggle"] if args.coverage else []), *files,
             ]))
         else:
-            command([args.iverilog, "-g2012", "-s", "mcu_tb", "-o", Path("build/mcu.vvp"), *files])
-    elf = build_firmware(args, "traps", ["tests/traps.S"])
-    for wait in (False, True):
-        print("traps", "with wait states" if wait else "zero wait states", simulate(args, elf, wait=wait))
+            command([args.iverilog, "-g2012", "-s", "mcu_tb", f"-Pmcu_tb.SOC={int(args.soc)}", "-o", args.binary_dir / "mcu.vvp", *files])
+    if args.coremark_only:
+        coremark(args)
+        return 0
+    directed = ("soc", "pmp") if args.soc else ("traps", "pmp")
+    for name in directed:
+        elf = build_firmware(args, name, [f"tests/{name}.S"])
+        for wait in (False, True):
+            print(name, "with wait states" if wait else "zero wait states", simulate(args, elf, wait=wait))
+    if args.directed_only:
+        return 0
     generated = BUILD / "oracle.S"
     checks = generate(generated)
     elf = build_firmware(args, "oracle", [generated.relative_to(ROOT)])
@@ -239,7 +294,7 @@ def main():
     print(f"Integer oracle ({checks} cases)", output)
     if args.sail:
         compare_sail(args, elf)
-    passing = upstream(args) if args.riscv_tests else True
+    passing = upstream(args, wait=args.upstream_waitstates) if args.riscv_tests else True
     if args.coremark:
         coremark(args)
     return 0 if passing else 1

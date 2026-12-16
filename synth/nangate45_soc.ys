@@ -1,0 +1,9 @@
+read_slang --top mcu_soc -f rtl/files.f
+synth -noabc -top mcu_soc
+dfflibmap -liberty build/nangate45.lib
+abc -liberty build/nangate45.lib -constr synth/nangate45.constr
+clean
+read_liberty -lib build/nangate45.lib
+check -assert
+stat -liberty build/nangate45.lib
+write_verilog -noattr -noexpr build/mcu_soc_mapped.v

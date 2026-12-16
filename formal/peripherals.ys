@@ -1,0 +1,14 @@
+read_slang --top mcu_plic -D FORMAL -f rtl/files.f
+prep -top mcu_plic -flatten
+memory_map
+opt_clean
+async2sync
+chformal -lower
+sat -seq 12 -set-assumes -prove-asserts -verify
+
+design -reset
+read_slang --top mcu_clint -D FORMAL -G TICK_CYCLES=4 -f rtl/files.f
+prep -top mcu_clint -flatten
+async2sync
+chformal -lower
+sat -seq 12 -set-assumes -prove-asserts -verify

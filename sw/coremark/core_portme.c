@@ -80,10 +80,13 @@ void stop_time(void) {
 
 CORE_TICKS get_time(void) { return stop_cycle - start_cycle; }
 
-/* A nominal 100 MHz is used only by CoreMark's mandatory duration warning.
- * The runner computes frequency-independent CoreMark/MHz from raw cycles. */
+/* The simulation clock defines the duration of a cycle. The host reports
+ * normalized CoreMark/MHz from raw cycles independently of this setting. */
+#ifndef COREMARK_CLOCK_HZ
+#define COREMARK_CLOCK_HZ 100000000ull
+#endif
 secs_ret time_in_secs(CORE_TICKS ticks) {
-  return (secs_ret)(ticks / 100000000ull);
+  return (secs_ret)(ticks / COREMARK_CLOCK_HZ);
 }
 
 static int str_equal(const char *a, const char *b) {

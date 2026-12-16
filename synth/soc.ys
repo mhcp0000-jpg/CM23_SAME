@@ -1,0 +1,6 @@
+read_slang --top mcu_soc -G TIMER_TICK_CYCLES=4 -f rtl/files.f
+synth -noabc -top mcu_soc
+check -assert
+stat
+write_json build/mcu_soc.json
+write_verilog -noattr build/mcu_soc_gate.v

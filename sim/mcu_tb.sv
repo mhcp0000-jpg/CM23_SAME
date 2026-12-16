@@ -1,4 +1,4 @@
-module mcu_tb;
+module mcu_tb #(parameter integer SOC = 0);
   localparam logic [31:0] RAM_BASE = 32'h8000_0000;
   localparam integer RAM_WORDS = 65536;
   logic [31:0] memory [0:RAM_WORDS-1];
@@ -13,6 +13,7 @@ module mcu_tb;
   logic [3:0] d_strb;
   logic [1:0] if_fault;
   logic [4:0] retire_rd;
+  logic [8:1] sources = 0;
   logic [2:0] irq = 0, scheduled_irq = 0;
   logic [7:0] irq_delay = 0;
   logic [31:0] if_word0, if_word1;
@@ -24,18 +25,37 @@ module mcu_tb;
   integer trace_file = 0;
   string image_file, trace_name;
 
-  mcu_core dut (
-    .clk_i(clk), .rst_ni(rst_n),
-    .if_valid_o(if_valid), .if_addr_o(if_addr), .if_ready_i(if_ready),
-    .if_data_i(if_data), .if_fault_i(if_fault),
-    .d_valid_o(d_valid), .d_write_o(d_write), .d_addr_o(d_addr),
-    .d_wdata_o(d_wdata), .d_strb_o(d_strb), .d_ready_i(d_ready),
-    .d_fault_i(d_fault), .d_rdata_i(d_rdata),
-    .irq_software_i(irq[0]), .irq_timer_i(irq[1]), .irq_external_i(irq[2]),
-    .retire_valid_o(retire_valid), .retire_pc_o(retire_pc),
-    .retire_insn_o(retire_insn), .retire_rd_o(retire_rd),
-    .retire_wdata_o(retire_wdata), .trap_valid_o(trap_valid), .trap_cause_o(trap_cause)
-  );
+  if (SOC != 0) begin : g_soc
+`ifdef GATE_SIM
+    mcu_soc dut (
+`else
+    mcu_soc #(.TIMER_TICK_CYCLES(4)) dut (
+`endif
+      .clk_i(clk), .rst_ni(rst_n),
+      .if_valid_o(if_valid), .if_addr_o(if_addr), .if_ready_i(if_ready),
+      .if_data_i(if_data), .if_fault_i(if_fault),
+      .d_valid_o(d_valid), .d_write_o(d_write), .d_addr_o(d_addr),
+      .d_wdata_o(d_wdata), .d_strb_o(d_strb), .d_size_o(), .d_ready_i(d_ready),
+      .d_fault_i(d_fault), .d_rdata_i(d_rdata),
+      .external_irq_i(sources),
+      .retire_valid_o(retire_valid), .retire_pc_o(retire_pc),
+      .retire_insn_o(retire_insn), .retire_rd_o(retire_rd),
+      .retire_wdata_o(retire_wdata), .trap_valid_o(trap_valid), .trap_cause_o(trap_cause)
+    );
+  end else begin : g_core
+    mcu_core dut (
+      .clk_i(clk), .rst_ni(rst_n),
+      .if_valid_o(if_valid), .if_addr_o(if_addr), .if_ready_i(if_ready),
+      .if_data_i(if_data), .if_fault_i(if_fault),
+      .d_valid_o(d_valid), .d_write_o(d_write), .d_addr_o(d_addr),
+      .d_wdata_o(d_wdata), .d_strb_o(d_strb), .d_size_o(), .d_ready_i(d_ready),
+      .d_fault_i(d_fault), .d_rdata_i(d_rdata),
+      .irq_software_i(irq[0]), .irq_timer_i(irq[1]), .irq_external_i(irq[2]),
+      .retire_valid_o(retire_valid), .retire_pc_o(retire_pc),
+      .retire_insn_o(retire_insn), .retire_rd_o(retire_rd),
+      .retire_wdata_o(retire_wdata), .trap_valid_o(trap_valid), .trap_cause_o(trap_cause)
+    );
+  end
 
   assign if_offset = if_addr - RAM_BASE;
   assign data_offset = d_addr - RAM_BASE;
@@ -86,6 +106,7 @@ module mcu_tb;
         end
         if (d_addr == 32'h1000_000c) $display("WORD %08x", d_wdata);
         if (d_addr == 32'h1000_0018) begin
+          sources <= d_wdata[7:0];
           irq_delay <= d_wdata[15:8];
           scheduled_irq <= d_wdata[2:0];
           if (d_wdata[15:8] == 0) irq <= d_wdata[2:0];

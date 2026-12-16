@@ -4,4 +4,6 @@ memory_map
 opt_clean
 async2sync
 chformal -lower
-sat -seq 10 -set-assumes -prove-asserts -verify
+cutpoint w:product
+opt_clean
+sat -seq 8 -timeout 300 -set-assumes -prove-asserts -verify

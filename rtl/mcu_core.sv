@@ -11,6 +11,7 @@ module mcu_core #(
   output logic d_valid_o, d_write_o,
   output logic [31:0] d_addr_o, d_wdata_o,
   output logic [3:0] d_strb_o,
+  output logic [1:0] d_size_o,
   input  logic d_ready_i, d_fault_i,
   input  logic [31:0] d_rdata_i,
   input  logic irq_software_i, irq_timer_i, irq_external_i,
@@ -19,12 +20,22 @@ module mcu_core #(
   output logic [4:0] retire_rd_o,
   output logic [31:0] trap_cause_o
 );
+`ifdef FORMAL
+  logic formal_past_valid = 0;
+`endif
   logic [31:0] registers [1:31];
   logic [31:0] pc_q, raw_q, insn, expanded, sequential_pc, next_pc;
   logic valid_q, fetch_fault_q, second_fault_q, compressed_q, compressed_illegal;
   logic sleeping_q, transaction_q;
   logic [31:0] mtvec_q, mscratch_q, mepc_q, mcause_q, mtval_q, mie_q, mip;
-  logic mie_enable_q, mpie_q;
+  logic mie_enable_q, mpie_q, machine_q, mpp_machine_q, mprv_q;
+  logic [63:0] pmpcfg_q;
+  logic [239:0] pmpaddr_q;
+  logic pmpcfg_select, pmpaddr_select, fetch_probe, pmp_blocked_fetch;
+  logic [2:0] pmp_allow;
+  logic [1:0] mpp;
+  logic data_machine, instruction_pmp_ok;
+  logic [32:0] instruction_last_parcel;
   logic [2:0] inhibit_q;
   logic [63:0] cycle_q, instret_q;
   logic [31:0] a, b, imm_i, imm_s, imm_b, imm_j, result, address, load_value, trap_value;
@@ -54,6 +65,59 @@ module mcu_core #(
     .busy_o(div_busy), .done_o(div_done), .result_o(div_result)
   );
 
+  assign mpp = mpp_machine_q ? 2'b11 : 2'b00;
+  assign pmpcfg_select = csr == 12'h3a0 || csr == 12'h3a1;
+  assign pmpaddr_select = csr[11:3] == 9'h076;
+  assign data_machine = machine_q && (!mprv_q || mpp_machine_q);
+  assign d_size_o = funct3[1:0];
+  assign pmp_blocked_fetch = fetch_probe && !pmp_allow[2];
+  // The first parcel was authorized when the fetch request was accepted.
+  // Validate the second halfword of a 32-bit instruction independently.
+  assign instruction_last_parcel = {1'b0, pc_q} + (compressed_q ? 33'd0 : 33'd2);
+  assign instruction_pmp_ok = pmp_allow[1] && !instruction_last_parcel[32];
+
+  mcu_pmp u_pmp (
+    .pmpcfg_i(pmpcfg_q), .pmpaddr_i(pmpaddr_q), .check_valid_i(3'b111),
+    .check_address_i({if_addr_o, instruction_last_parcel[31:0], address}),
+    .check_size_i({3'd1, 3'd1, 1'b0, d_size_o}),
+    .check_access_i({3'b100, 3'b100, store ? 3'b010 : 3'b001}),
+    .check_machine_i({machine_q, machine_q, data_machine}),
+    .allow_o(pmp_allow), .matched_o(), .fault_address_o()
+  );
+
+  for (genvar entry = 0; entry < 8; entry++) begin : g_pmp_csr
+    wire [7:0] cfg = pmpcfg_q[entry*8 +: 8];
+    wire [7:0] cfg_write = csr_new[(entry % 4)*8 +: 8];
+    wire [2:0] permissions = cfg_write[1:0] == 2'b10 ? 3'b000 : cfg_write[2:0];
+    wire bound_locked;
+    if (entry < 7)
+      assign bound_locked = pmpcfg_q[(entry+1)*8+7] &&
+                            pmpcfg_q[(entry+1)*8+3 +: 2] == 2'b01;
+    else
+      assign bound_locked = 1'b0;
+
+`ifdef FORMAL
+    always @(posedge clk_i) begin
+      if (formal_past_valid && rst_ni && $past(rst_ni)) begin
+        if ($past(cfg[7])) assert (cfg == $past(cfg));
+        if ($past(cfg[7] || bound_locked))
+          assert (pmpaddr_q[entry*30 +: 30] == $past(pmpaddr_q[entry*30 +: 30]));
+      end
+    end
+`endif
+    always_ff @(posedge clk_i) begin
+      if (!rst_ni) begin
+        pmpcfg_q[entry*8 +: 8] <= 0;
+        pmpaddr_q[entry*30 +: 30] <= 0;
+      end else if (finish && csr_do_write && !cfg[7]) begin
+        if (pmpcfg_select && csr[0] == 1'(entry / 4))
+          pmpcfg_q[entry*8 +: 8] <= {cfg_write[7], 2'b00, cfg_write[4:3], permissions};
+        if (pmpaddr_select && csr[2:0] == 3'(entry) && !bound_locked)
+          pmpaddr_q[entry*30 +: 30] <= csr_new[29:0];
+      end
+    end
+  end
+
   assign insn = compressed_q ? expanded : raw_q;
   assign rs1 = insn[19:15];
   assign rs2 = insn[24:20];
@@ -77,15 +141,16 @@ module mcu_core #(
   assign interrupt_pending = |pending;
   assign irq_cause = pending[11] ? 32'h8000_000b :
                      pending[3] ? 32'h8000_0003 : 32'h8000_0007;
-  assign interrupt_take = rst_ni && mie_enable_q && interrupt_pending && !transaction_q;
+  assign interrupt_take = rst_ni && (mie_enable_q || !machine_q) && interrupt_pending && !transaction_q;
 
   always_comb begin
     csr_known = 1;
     case (csr)
-      12'h300: csr_old = {19'b0, 2'b11, 3'b0, mpie_q, 3'b0, mie_enable_q, 3'b0};
-      12'h301: csr_old = 32'h4000_1104;
+      12'h300: csr_old = {14'b0, mprv_q, 4'b0, mpp, 3'b0, mpie_q, 3'b0, mie_enable_q, 3'b0};
+      12'h301: csr_old = 32'h4010_1104;
       12'h304: csr_old = mie_q;
       12'h305: csr_old = mtvec_q;
+      12'h306: csr_old = 0;
       12'h310: csr_old = 0;
       12'h320: csr_old = {29'b0, inhibit_q};
       12'h340: csr_old = mscratch_q;
@@ -100,7 +165,10 @@ module mcu_core #(
       12'hf11, 12'hf12, 12'hf13, 12'hf14, 12'hf15: csr_old = 0;
       default: begin
         csr_old = 0;
-        csr_known = 0;
+        // The upper eight slots of the 16-slot PMP CSR profile are WARL zero.
+        csr_known = csr[11:2] == 10'h0e8 || csr[11:4] == 8'h3b;
+        if (pmpcfg_select) csr_old = csr[0] ? pmpcfg_q[63:32] : pmpcfg_q[31:0];
+        if (pmpaddr_select) csr_old = {2'b00, pmpaddr_q[csr[2:0]*30 +: 30]};
       end
     endcase
   end
@@ -227,18 +295,22 @@ module mcu_core #(
           case (insn)
             32'h0000_0073, 32'h0010_0073: begin
               legal = 0;
-              decode_cause = insn[20] ? 32'd3 : 32'd11;
+              decode_cause = insn[20] ? 32'd3 : (machine_q ? 32'd11 : 32'd8);
               decode_trap_value = insn[20] ? pc_q : 0;
             end
             32'h3020_0073: begin
               next_pc = mepc_q;
+              legal = machine_q;
               return_trap = 1;
             end
-            32'h1050_0073: sleep = 1;
+            32'h1050_0073: begin
+              legal = machine_q;
+              sleep = 1;
+            end
             default: legal = 0;
           endcase
         end else begin
-          legal = funct3 != 4 && csr_known && !(csr_write && csr[11:10] == 3);
+          legal = machine_q && funct3 != 4 && csr_known && !(csr_write && csr[11:10] == 3);
           csr_do_write = csr_write;
           reg_write = 1;
           result = csr_old;
@@ -255,15 +327,16 @@ module mcu_core #(
     cause = decode_cause;
     trap_value = decode_trap_value;
     // Exception priority follows the instruction's architectural order.
-    if (fetch_fault_q || second_fault_q) begin
+    if (fetch_fault_q || second_fault_q || !instruction_pmp_ok) begin
       cause = 1;
       trap_value = fetch_fault_q ? pc_q : pc_q + 32'd2;
     end else if (compressed_q && compressed_illegal) begin
-        trap_value = {16'b0, raw_q[15:0]};
+      cause = 2;
+      trap_value = {16'b0, raw_q[15:0]};
     end else if (legal && mem && misaligned) begin
       cause = store ? 32'd6 : 32'd4;
       trap_value = address;
-    end else if (legal && mem && d_ready_i && d_fault_i) begin
+    end else if (legal && mem && (!pmp_allow[0] || (d_ready_i && d_fault_i))) begin
       cause = store ? 32'd7 : 32'd5;
       trap_value = address;
     end
@@ -300,14 +373,14 @@ module mcu_core #(
 
   assign d_valid_o = rst_ni && valid_q && !interrupt_take && legal && mem &&
                      !fetch_fault_q && !second_fault_q && !(compressed_q && compressed_illegal) &&
-                     !misaligned;
+                     !misaligned && pmp_allow[0] && instruction_pmp_ok;
   assign d_write_o = store;
   assign d_addr_o = address;
   assign d_strb_o = store ? byte_mask << address[1:0] : 4'b0;
   assign d_wdata_o = b << {address[1:0], 3'b000};
-  assign exception = !legal || fetch_fault_q || second_fault_q ||
+  assign exception = !legal || fetch_fault_q || second_fault_q || !instruction_pmp_ok ||
                      (compressed_q && compressed_illegal) ||
-                     (mem && (misaligned || (d_ready_i && d_fault_i)));
+                     (mem && (misaligned || !pmp_allow[0] || (d_ready_i && d_fault_i)));
   assign div_start = rst_ni && valid_q && divide && !exception &&
                      !interrupt_take && !div_busy && !div_done;
   assign finish = rst_ni && valid_q && !interrupt_take && !exception &&
@@ -325,8 +398,10 @@ module mcu_core #(
 
   // Fetch sequentially alongside execution. The fetch port is a stateless probe.
   assign if_addr_o = valid_q ? sequential_pc : pc_q;
-  assign if_valid_o = rst_ni && !sleeping_q && !take_trap &&
-                      (!valid_q || (finish && next_pc == sequential_pc && !sleep && !fence_i));
+  assign fetch_probe = rst_ni && !sleeping_q && !take_trap &&
+                       (!valid_q || (finish && next_pc == sequential_pc && !sleep && !fence_i &&
+                        !return_trap && !(csr_do_write && (pmpcfg_select || pmpaddr_select))));
+  assign if_valid_o = fetch_probe && pmp_allow[2];
 
   always_ff @(posedge clk_i) begin
     if (!rst_ni) begin
@@ -346,6 +421,9 @@ module mcu_core #(
       mie_q <= 0;
       mie_enable_q <= 0;
       mpie_q <= 0;
+      machine_q <= 1;
+      mpp_machine_q <= 0;
+      mprv_q <= 0;
       inhibit_q <= 0;
       cycle_q <= 0;
       instret_q <= 0;
@@ -357,6 +435,8 @@ module mcu_core #(
         valid_q <= 0;
         sleeping_q <= 0;
         transaction_q <= 0;
+        machine_q <= 1;
+        mpp_machine_q <= machine_q;
         mpie_q <= mie_enable_q;
         mie_enable_q <= 0;
         mepc_q <= pc_q;
@@ -372,6 +452,9 @@ module mcu_core #(
           if (retire_rd_o != 0) registers[rd] <= retire_wdata_o;
           if (sleep && !interrupt_pending) sleeping_q <= 1;
           if (return_trap) begin
+            machine_q <= mpp_machine_q;
+            mpp_machine_q <= 0;
+            if (!mpp_machine_q) mprv_q <= 0;
             mie_enable_q <= mpie_q;
             mpie_q <= 1;
           end
@@ -380,6 +463,8 @@ module mcu_core #(
               12'h300: begin
                 mie_enable_q <= csr_new[3];
                 mpie_q <= csr_new[7];
+                mpp_machine_q <= csr_new[12:11] == 2'b11;
+                mprv_q <= csr_new[17];
               end
               12'h304: mie_q <= csr_new & 32'h0000_0888;
               12'h305: mtvec_q <= {csr_new[31:2], 1'b0, csr_new[1:0] == 1};
@@ -396,7 +481,13 @@ module mcu_core #(
             endcase
           end
         end
-        if (if_valid_o && if_ready_i) begin
+        if (pmp_blocked_fetch) begin
+          valid_q <= 1;
+          raw_q <= 32'h0000_0001;
+          compressed_q <= 1;
+          fetch_fault_q <= 1;
+          second_fault_q <= 0;
+        end else if (if_valid_o && if_ready_i) begin
           valid_q <= 1;
           raw_q <= if_data_i;
           compressed_q <= if_data_i[1:0] != 2'b11;
@@ -407,7 +498,6 @@ module mcu_core #(
     end
   end
 `ifdef FORMAL
-  logic formal_past_valid = 0;
   always @(posedge clk_i) begin
     formal_past_valid <= 1;
     if (!formal_past_valid) assume (!rst_ni);
@@ -416,7 +506,13 @@ module mcu_core #(
       assert (!if_valid_o || !if_addr_o[0]);
       assert (!retire_valid_o || !retire_pc_o[0]);
       assert (retire_rd_o != 0 || retire_wdata_o == 0);
-      assert (!d_valid_o || !misaligned);
+      assert (!d_valid_o || (!misaligned && pmp_allow[0] && instruction_pmp_ok));
+      assert (!if_valid_o || pmp_allow[2]);
+      assert (!retire_valid_o || pmp_allow[1]);
+      if ($past(rst_ni && pmp_blocked_fetch)) begin
+        assert (valid_q);
+        assert (fetch_fault_q);
+      end
       assert (!d_valid_o || !trap_valid_o || (!d_write_o || d_fault_i));
       if ($past(rst_ni && d_valid_o && !d_ready_i)) begin
         assert (d_valid_o);
