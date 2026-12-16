@@ -16,6 +16,8 @@
 
 PMP ACT 확대 시험에서 권한 경계를 걸친 32-bit 명령 세 건에 대해 동작 차이를 확인했습니다. 하나의 전체 접근으로 보던 구현을 halfword 검사로 변경해 56건을 재실행했습니다. 한 halfword에 실행 권한이 없을 때 fault와 `mtval` 주소가 정확한지도 펌웨어에서 별도로 확인했습니다. 두 형태의 fetch 구현 가능성과 PMP 우선순위는 RISC-V privileged specification을 따릅니다. [RISC-V Privileged Architecture](https://docs.riscv.org/reference/isa/v20250508/_attachments/riscv-privileged.pdf#page=77)
 
+전체 8-entry 조합 등가성의 단일 SAT 실행은 결과를 얻기 전에 종료했습니다. 보고된 완전 조합 등가성 범위는 2-entry이며, 8-entry 구성은 참조 벡터와 RTL 통합 시험 및 PMP 상태 속성의 제한 검사로 확인했습니다.
+
 ## Verilator 커버리지
 
 최신 SoC에서 193개 실행 데이터를 합산했습니다. 집계 기준은 각 RTL 포인트에서 한 번 이상 실행입니다. RTL line 포인트 195/200, branch 포인트 179/188이고 `mcu_core` 자체는 line 97/97과 branch 108/108입니다. 잔여 line 포인트는 공용 압축 확장기의 RV64 전용 경로와 전체 case의 default에 있습니다. 토글·기능 커버리지의 마감 여부는 [인수 기준](SIGNOFF.md)에서 별도로 다룹니다.
