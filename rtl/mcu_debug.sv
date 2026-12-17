@@ -8,7 +8,7 @@ module mcu_debug #(
   input logic [1:0] dmi_op_i,
   input logic [31:0] dmi_wdata_i,
   output logic [31:0] dmi_rdata_o,
-  output logic halt_o, resume_o, reg_write_o,
+  output logic halt_o, resume_o, reg_write_o, ndmreset_o,
   output logic [15:0] reg_o,
   output logic [31:0] reg_wdata_o,
   input logic halted_i,
@@ -22,7 +22,8 @@ module mcu_debug #(
   input logic retire_i, trap_i,
   input logic [31:0] pc_i, insn_i, cause_i
 );
-  logic active_q, halt_q, resumeack_q;
+  logic active_q, halt_q, resumeack_q, havereset_q, ndmreset_q;
+  logic control_write, resume_request, hart_halted, hart_running;
   logic [31:0] data_q;
   logic [2:0] cmderr_q, sberror_q;
   logic write_dmi, read_dmi, command, valid_reg, valid_command;
@@ -38,10 +39,14 @@ module mcu_debug #(
 
   assign write_dmi = dmi_valid_i && dmi_op_i == 2;
   assign read_dmi = dmi_valid_i && dmi_op_i == 1;
+  assign control_write = write_dmi && dmi_addr_i == 7'h10;
+  assign ndmreset_o = active_q && ndmreset_q;
   assign halt_o = active_q && halt_q;
-  assign resume_o = write_dmi && dmi_addr_i == 7'h10 && active_q &&
-                    dmi_wdata_i[0] && dmi_wdata_i[30] && !dmi_wdata_i[31] &&
-                    halted_i && !sb_busy_q;
+  assign hart_halted = !ndmreset_o && halted_i;
+  assign hart_running = !ndmreset_o && !halted_i;
+  assign resume_request = control_write && active_q && dmi_wdata_i[0] &&
+                          dmi_wdata_i[30] && !dmi_wdata_i[31];
+  assign resume_o = resume_request && hart_halted && !dmi_wdata_i[1] && !sb_busy_q;
   assign command = write_dmi && dmi_addr_i == 7'h17 && active_q && cmderr_q == 0;
   assign reg_o = dmi_wdata_i[15:0];
   assign valid_reg = reg_o == 16'h07b0 || reg_o == 16'h07b1 ||
@@ -50,9 +55,10 @@ module mcu_debug #(
                      (!dmi_wdata_i[16] && (reg_o == 16'h0301 || reg_o == 16'h07a4 ||
                        (reg_o >= 16'h0f11 && reg_o <= 16'h0f15))) ||
                      (reg_o >= 16'h1000 && reg_o < 16'h1020);
-  assign valid_command = dmi_wdata_i[31:24] == 0 && dmi_wdata_i[22:20] == 2 &&
-                         dmi_wdata_i[19:18] == 0 && (!dmi_wdata_i[17] || valid_reg);
-  assign reg_write_o = command && halted_i && valid_command && dmi_wdata_i[17:16] == 2'b11;
+  assign valid_command = dmi_wdata_i[31:23] == 0 && dmi_wdata_i[19:18] == 0 &&
+                         (!dmi_wdata_i[17] || dmi_wdata_i[22:20] == 2);
+  assign reg_write_o = command && hart_halted && valid_command && valid_reg &&
+                       dmi_wdata_i[17:16] == 2'b11;
   assign reg_wdata_o = data_q;
 
   assign sb_store = write_dmi && dmi_addr_i == 7'h3c;
@@ -71,13 +77,15 @@ module mcu_debug #(
   always_comb begin
     dmi_rdata_o = 0;
     case (dmi_addr_i)
-      7'h10: dmi_rdata_o[0] = active_q;
+      7'h10: dmi_rdata_o[1:0] = {ndmreset_o, active_q};
       7'h11: begin
         dmi_rdata_o[3:0] = 2;
         dmi_rdata_o[7] = 1;
-        dmi_rdata_o[9:8] = {2{halted_i}};
-        dmi_rdata_o[11:10] = {2{!halted_i}};
+        dmi_rdata_o[9:8] = {2{hart_halted}};
+        dmi_rdata_o[11:10] = {2{hart_running}};
+        dmi_rdata_o[13:12] = {2{ndmreset_o}};
         dmi_rdata_o[17:16] = {2{resumeack_q}};
+        dmi_rdata_o[19:18] = {2{havereset_q}};
       end
       default: if (active_q) begin
         case (dmi_addr_i)
@@ -123,9 +131,14 @@ module mcu_debug #(
 
   always_ff @(posedge clk_i) begin
     if (!rst_ni) active_q <= 0;
-    else if (write_dmi && dmi_addr_i == 7'h10 && !sb_busy_q) active_q <= dmi_wdata_i[0];
+    else if (control_write && !sb_busy_q) active_q <= dmi_wdata_i[0];
+    if (!rst_ni) havereset_q <= 1;
+    else if (ndmreset_o) havereset_q <= 1;
+    else if (control_write && active_q && dmi_wdata_i[0] && dmi_wdata_i[28])
+      havereset_q <= 0;
     if (!rst_ni || !active_q) begin
       halt_q <= 0;
+      ndmreset_q <= 0;
       resumeack_q <= 0;
       data_q <= 0;
       cmderr_q <= 0;
@@ -141,15 +154,17 @@ module mcu_debug #(
       sb_size_q <= 2;
       sberror_q <= 0;
     end else begin
-      if (write_dmi && dmi_addr_i == 7'h10) begin
+      if (control_write) begin
         halt_q <= dmi_wdata_i[31] && dmi_wdata_i[0];
-        resumeack_q <= resume_o;
+        ndmreset_q <= dmi_wdata_i[1] && dmi_wdata_i[0];
       end
+      if (resume_request || ndmreset_o) resumeack_q <= resume_o;
       if (write_dmi && dmi_addr_i == 7'h04) data_q <= dmi_wdata_i;
       if (write_dmi && dmi_addr_i == 7'h16) cmderr_q <= cmderr_q & ~dmi_wdata_i[10:8];
       if (command) begin
         if (!valid_command) cmderr_q <= 2;
-        else if (!halted_i) cmderr_q <= 4;
+        else if (!hart_halted) cmderr_q <= 4;
+        else if (dmi_wdata_i[17] && !valid_reg) cmderr_q <= 3;
         else if (dmi_wdata_i[17:16] == 2'b10) data_q <= reg_rdata_i;
       end
       if (bus_valid_o && bus_ready_i) begin
@@ -182,7 +197,7 @@ module mcu_debug #(
         if (sb_trigger && !sb_busy_error_q && sberror_q == 0) begin
           if (sb_size_q > 2) sberror_q <= 4;
           else if ((sb_request_addr & ((32'd1 << sb_size_q) - 1)) != 0) sberror_q <= 3;
-          else if (!halted_i || sb_request_addr < RAM_BASE || RAM_BYTES < (32'd1 << sb_size_q) ||
+          else if (!hart_halted || sb_request_addr < RAM_BASE || RAM_BYTES < (32'd1 << sb_size_q) ||
                    sb_request_addr - RAM_BASE > RAM_BYTES - (32'd1 << sb_size_q)) sberror_q <= 2;
           else begin
             sb_busy_q <= 1;
@@ -191,6 +206,8 @@ module mcu_debug #(
           end
         end
       end
+      if (ndmreset_o || (control_write && dmi_wdata_i[0] && dmi_wdata_i[1]))
+        sb_busy_q <= 0;
     end
   end
 endmodule

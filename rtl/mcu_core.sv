@@ -465,7 +465,7 @@ module mcu_core #(
   assign gpr_write = debug_gpr_write || (retire_valid_o && retire_rd_o != 0);
   assign gpr_write_addr = debug_gpr_write ? dbg_reg_i[4:0] : retire_rd_o;
   assign gpr_write_data = debug_gpr_write ? dbg_wdata_i : retire_wdata_o;
-  assign debug_break = valid_q && !fetch_fault_q && !second_fault_q &&
+  assign debug_break = valid_q && !step_issued_q && !fetch_fault_q && !second_fault_q &&
                        instruction_pmp_ok && !(compressed_q && compressed_illegal) &&
                        insn == 32'h0010_0073 && (machine_q ? dcsr_ebreakm_q : dcsr_ebreaku_q);
   assign debug_stop = DEBUG && !halted_q && !transaction_q && !deferred_fault_q &&
@@ -581,7 +581,7 @@ module mcu_core #(
           sleeping_q <= 0;
           stepping_q <= 0;
           step_issued_q <= 0;
-          debug_cause_q <= step_issued_q ? 3'd4 : (debug_break ? 3'd1 : 3'd3);
+          debug_cause_q <= debug_break ? 3'd1 : (dbg_halt_i ? 3'd3 : 3'd4);
         end
         if (halted_q && dbg_resume_i) begin
           halted_q <= 0;

@@ -17,7 +17,7 @@ module mcu_jtag_dtm #(
   logic [3:0] state_q, next_state;
   logic [4:0] ir_q, ir_shift_q;
   logic [40:0] dr_shift_q, request_q;
-  logic request_toggle_q, response_toggle_q, sticky_busy_q;
+  logic request_toggle_q, response_toggle_q, sticky_busy_q, discard_response_q;
   (* async_reg = "true" *) logic [1:0] req_sync_q, rsp_sync_q;
   logic [31:0] response_q;
   logic busy;
@@ -63,6 +63,7 @@ module mcu_jtag_dtm #(
       request_toggle_q <= 0;
       rsp_sync_q <= 0;
       sticky_busy_q <= 0;
+      discard_response_q <= 0;
     end else begin
       rsp_sync_q <= {rsp_sync_q[0], response_toggle_q};
       state_q <= next_state;
@@ -78,7 +79,9 @@ module mcu_jtag_dtm #(
           IR_IDCODE: dr_shift_q <= {9'b0, IDCODE};
           IR_DTMCS: dr_shift_q <= {26'b0, 3'd2, (sticky_busy_q ? 2'b11 : 2'b00), 6'd7, 4'd1};
           IR_DMI: begin
-            dr_shift_q <= {request_q[40:34], response_q, (busy || sticky_busy_q) ? 2'b11 : 2'b00};
+            dr_shift_q <= {discard_response_q ? 7'b0 : request_q[40:34],
+                           discard_response_q ? 32'b0 : response_q,
+                           (busy || sticky_busy_q) ? 2'b11 : 2'b00};
             if (busy) sticky_busy_q <= 1;
           end
           default: dr_shift_q <= 0;
@@ -89,12 +92,16 @@ module mcu_jtag_dtm #(
           default: dr_shift_q[0] <= tdi_i;
         endcase
         UPD_DR: begin
-          if (ir_q == IR_DTMCS && dr_shift_q[16]) sticky_busy_q <= 0;
+          if (ir_q == IR_DTMCS && (dr_shift_q[17] || dr_shift_q[16])) sticky_busy_q <= 0;
+          // Discard the old result without allowing a new request to overwrite
+          // a CDC mailbox that the system clock has yet to acknowledge.
+          if (ir_q == IR_DTMCS && dr_shift_q[17]) discard_response_q <= 1;
           if (ir_q == IR_DMI && (dr_shift_q[1:0] == 1 || dr_shift_q[1:0] == 2)) begin
             if (busy) sticky_busy_q <= 1;
             else if (!sticky_busy_q) begin
               request_q <= dr_shift_q;
               request_toggle_q <= !request_toggle_q;
+              discard_response_q <= 0;
             end
           end
         end

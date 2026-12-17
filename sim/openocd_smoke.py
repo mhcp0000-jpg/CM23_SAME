@@ -81,6 +81,8 @@ def main():
             "target create mcu.cpu riscv -chain-position mcu.cpu",
             "mcu.cpu riscv set_mem_access sysbus",
             "init", "halt",
+            "reset halt",
+            "if {[get_reg pc] ne {pc 0x80000000}} {error {reset halt PC mismatch}}",
             "reg pc 0x80000000",
             "step",
             "if {[get_reg pc] ne {pc 0x80000004}} {error {single-step PC mismatch}}",

@@ -28,7 +28,7 @@ module mcu_soc #(
   output logic [4:0] retire_rd_o,
   output logic [31:0] trap_cause_o,
   input logic jtag_tck_i, jtag_tms_i, jtag_tdi_i,
-  output logic jtag_tdo_o, debug_bus_o
+  output logic jtag_tdo_o, debug_bus_o, ndmreset_o
 );
   logic core_valid, core_ready, core_fault, clint_selected, plic_selected, word_access;
   logic clint_fault, plic_fault, msip, mtip, meip;
@@ -39,6 +39,8 @@ module mcu_soc #(
   logic [3:0] core_strb, dbg_bus_strb;
   logic [1:0] core_size, dbg_bus_size;
   logic [15:0] dbg_reg;
+  logic soc_rst_n;
+  assign soc_rst_n = rst_ni && !ndmreset_o;
 
   if (DEBUG) begin : g_debug
     logic dmi_valid;
@@ -53,7 +55,7 @@ module mcu_soc #(
     mcu_debug #(.RAM_BASE(DEBUG_RAM_BASE), .RAM_BYTES(DEBUG_RAM_BYTES)) u_dm (
       .clk_i, .rst_ni, .dmi_valid_i(dmi_valid), .dmi_addr_i(dmi_addr),
       .dmi_op_i(dmi_op), .dmi_wdata_i(dmi_wdata), .dmi_rdata_o(dmi_rdata),
-      .halt_o(dbg_halt), .resume_o(dbg_resume), .reg_write_o(dbg_reg_write),
+      .halt_o(dbg_halt), .resume_o(dbg_resume), .reg_write_o(dbg_reg_write), .ndmreset_o,
       .reg_o(dbg_reg), .reg_wdata_o(dbg_wdata), .halted_i(dbg_halted), .reg_rdata_i(dbg_rdata),
       .bus_valid_o(dbg_bus_valid), .bus_write_o(dbg_bus_write), .bus_addr_o(dbg_bus_addr),
       .bus_wdata_o(dbg_bus_wdata), .bus_size_o(dbg_bus_size), .bus_strb_o(dbg_bus_strb),
@@ -63,11 +65,12 @@ module mcu_soc #(
     );
   end else begin : g_no_debug
     assign {jtag_tdo_o, dbg_bus_valid, dbg_bus_write, dbg_halt, dbg_resume, dbg_reg_write} = '0;
+    assign ndmreset_o = 0;
     assign {dbg_bus_addr, dbg_bus_wdata, dbg_bus_size, dbg_bus_strb, dbg_reg, dbg_wdata} = '0;
   end
 
   always_ff @(posedge clk_i) begin
-    if (!rst_ni) begin
+    if (!soc_rst_n) begin
       irq_sync_ff1 <= '0;
       irq_sync_ff2 <= '0;
     end else begin
@@ -103,17 +106,17 @@ module mcu_soc #(
   end
 
   mcu_clint #(.TICK_CYCLES(TIMER_TICK_CYCLES)) u_clint (
-    .clk_i, .rst_ni, .access_i(core_valid && clint_selected && word_access),
+    .clk_i, .rst_ni(soc_rst_n), .access_i(core_valid && clint_selected && word_access),
     .write_i(core_write), .offset_i(core_addr[15:0]), .wdata_i(core_wdata),
     .rdata_o(clint_rdata), .fault_o(clint_fault), .msip_o(msip), .mtip_o(mtip)
   );
   mcu_plic #(.SOURCES(IRQ_SOURCES)) u_plic (
-    .clk_i, .rst_ni, .access_i(core_valid && plic_selected && word_access),
+    .clk_i, .rst_ni(soc_rst_n), .access_i(core_valid && plic_selected && word_access),
     .write_i(core_write), .offset_i(core_addr[21:0]), .wdata_i(core_wdata),
     .source_i(irq_sync_ff2), .rdata_o(plic_rdata), .fault_o(plic_fault), .meip_o(meip)
   );
   mcu_core #(.RESET_PC(RESET_PC), .PIPELINED(PIPELINED), .DEBUG(DEBUG)) u_core (
-    .clk_i, .rst_ni, .if_valid_o, .if_addr_o, .if_ready_i, .if_data_i, .if_fault_i,
+    .clk_i, .rst_ni(soc_rst_n), .if_valid_o, .if_addr_o, .if_ready_i, .if_data_i, .if_fault_i,
     .d_valid_o(core_valid), .d_write_o(core_write), .d_addr_o(core_addr),
     .d_wdata_o(core_wdata), .d_strb_o(core_strb), .d_size_o(core_size),
     .d_ready_i(core_ready), .d_fault_i(core_fault), .d_rdata_i(core_rdata),

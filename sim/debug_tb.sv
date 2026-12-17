@@ -2,7 +2,7 @@ module debug_tb;
   parameter bit PIPELINED = 1;
   localparam logic [31:0] BASE = 32'h8000_0000;
   logic clk = 0, rst_n = 1, tck = 0, tms = 1, tdi = 0, tdo;
-  logic if_valid, d_valid, d_write, debug_bus, retire, trap, ready, accept;
+  logic if_valid, d_valid, d_write, debug_bus, retire, trap, ready, accept, ndmreset;
   logic rsp_valid = 0, allow_response = 0, pending = 0;
   logic [31:0] if_addr, if_data, d_addr, d_wdata;
   logic [31:0] memory_word = 40, loop_word = 32'h0000_006f, d_rdata;
@@ -56,7 +56,8 @@ module debug_tb;
     .sram_rsp_fault_i(inject_fault), .sram_rsp_data_i(memory_word),
     .retire_valid_o(retire), .trap_valid_o(trap), .retire_pc_o(), .retire_insn_o(),
     .retire_wdata_o(), .retire_rd_o(), .trap_cause_o(),
-    .jtag_tck_i(tck), .jtag_tms_i(tms), .jtag_tdi_i(tdi), .jtag_tdo_o(tdo), .debug_bus_o(debug_bus)
+    .jtag_tck_i(tck), .jtag_tms_i(tms), .jtag_tdi_i(tdi), .jtag_tdo_o(tdo),
+    .debug_bus_o(debug_bus), .ndmreset_o(ndmreset)
   );
 
   task automatic pulse(input bit mode, input bit data, output logic sampled);
@@ -220,6 +221,37 @@ module debug_tb;
     if (value !== BASE + 5) $fatal(1, "fault trace PC %h", value);
     rd(7'h73, value);
     if (value !== 5) $fatal(1, "fault trace cause %h", value);
+    inject_fault = 0;
+    wr(7'h10, 32'h8000_0003);
+    rd(7'h10, value);
+    if (value[1:0] !== 3 || !ndmreset) $fatal(1, "ndmreset did not preserve DMI");
+    wr(7'h10, 32'h8000_0001);
+    rd(7'h11, value);
+    if (value[19:18] !== 3 || value[9:8] !== 3)
+      $fatal(1, "hart status after reset %h", value);
+    check_reg(16'h07b1, BASE);
+    if (if_valid || ndmreset || stores != 1) $fatal(1, "hart failed to halt out of reset");
+    wr(7'h10, 32'h9000_0001);
+    rd(7'h11, value);
+    if (value[19:18] !== 0 || value[9:8] !== 3) $fatal(1, "ackhavereset %h", value);
+    wr(7'h17, 32'h0022_0fff);
+    rd(7'h16, value);
+    if (value[10:8] !== 3) $fatal(1, "missing CSR exception %h", value);
+    wr(7'h16, 32'h0000_0700);
+    wr(7'h17, 0);
+    rd(7'h16, value);
+    if (value[10:8] !== 0) $fatal(1, "no-transfer command %h", value);
+    wr(7'h10, 32'h4000_0001);
+    wr(7'h10, 1);
+    rd(7'h11, value);
+    if (value[17:16] !== 3) $fatal(1, "resume acknowledgement lost %h", value);
+    select_ir(16);
+    scan(32, 41'h0000_20000, scan_value);
+    select_ir(17);
+    scan(41, 0, scan_value);
+    if (scan_value !== 0) $fatal(1, "DTM hard reset retained DMI response %h", scan_value);
+    rd(7'h10, value);
+    if (value[1:0] !== 1) $fatal(1, "DTM hard reset altered DM state");
     $display("PASS JTAG debug, precise halt/step, ebreak, SBA, trace wrap. PIPELINED=%0d", PIPELINED);
     $finish;
   end

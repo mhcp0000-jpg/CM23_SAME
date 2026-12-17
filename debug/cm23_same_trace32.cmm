@@ -1,0 +1,14 @@
+; CM23_SAME standalone RV32 JTAG TAP. Attach preserves target state.
+SYStem.Down
+SYStem.CPU RV32
+SYStem.JtagClock 50kHz
+SYStem.CONFIG.DEBUGPORTTYPE JTAG
+SYStem.CONFIG IRPRE 0.
+SYStem.CONFIG IRPOST 0.
+SYStem.CONFIG DRPRE 0.
+SYStem.CONFIG DRPOST 0.
+SYStem.MemAccessStop SB
+SYStem.Mode Attach
+Break.direct
+Register.View
+ENDDO
