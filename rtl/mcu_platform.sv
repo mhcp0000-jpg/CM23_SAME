@@ -42,7 +42,7 @@ module mcu_platform #(
     .sram_rsp_data_i(sram_rsp_data),
     .retire_valid_o, .trap_valid_o, .retire_pc_o, .retire_insn_o, .retire_wdata_o,
     .retire_rd_o, .trap_cause_o, .jtag_tck_i, .jtag_tms_i, .jtag_tdi_i, .jtag_tdo_o,
-    .debug_bus_o(debug_bus), .ndmreset_o
+    .debug_bus_o(debug_bus), .ndmreset_o, .local_mmio_busy_o()
   );
 
   mcu_boot_memory #(

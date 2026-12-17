@@ -21,7 +21,7 @@ if __name__ == "__main__":
         sv = sv.replace(", .PIPELINED(PIPELINE != 0)", "")
         sv = sv.replace("mcu_core #(.PIPELINED(PIPELINE != 0)) dut", "mcu_core dut")
         obsolete_ports = (".sram_accept_i(", ".sram_rsp_fault_i(", ".jtag_tck_i(",
-                          ".dbg_halt_i(", ".dbg_reg_i(")
+                          ".dbg_halt_i(", ".dbg_reg_i(", ".local_mmio_busy_o(")
         sv = "".join(line for line in sv.splitlines(keepends=True)
                      if not any(port in line for port in obsolete_ports))
         bench.write_text(sv)

@@ -9,3 +9,6 @@ rtl/mcu_debug.sv
 rtl/mcu_soc.sv
 rtl/mcu_boot_memory.sv
 rtl/mcu_platform.sv
+rtl/mcu_sram_1rw.sv
+rtl/mcu_shared_memory.sv
+rtl/mcu_asic_top.sv

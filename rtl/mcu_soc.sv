@@ -28,7 +28,7 @@ module mcu_soc #(
   output logic [4:0] retire_rd_o,
   output logic [31:0] trap_cause_o,
   input logic jtag_tck_i, jtag_tms_i, jtag_tdi_i,
-  output logic jtag_tdo_o, debug_bus_o, ndmreset_o
+  output logic jtag_tdo_o, debug_bus_o, ndmreset_o, local_mmio_busy_o
 );
   logic core_valid, core_ready, core_fault, clint_selected, plic_selected, word_access;
   logic clint_fault, plic_fault, msip, mtip, meip;
@@ -89,6 +89,7 @@ module mcu_soc #(
   assign d_size_o = dbg_bus_valid ? dbg_bus_size : core_size;
   assign d_strb_o = dbg_bus_valid ? dbg_bus_strb : core_strb;
   assign debug_bus_o = dbg_bus_valid;
+  assign local_mmio_busy_o = core_valid && (clint_selected || plic_selected);
 
   always_comb begin
     core_ready = d_ready_i;

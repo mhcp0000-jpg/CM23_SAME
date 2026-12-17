@@ -10,8 +10,13 @@ module platform_tb;
   integer split_reads = 0;
   always #5 clk = !clk;
 
+  `ifdef ASIC_PLATFORM_TEST
+  mcu_asic_top #(
+    .DEBUG(1), .IRQ_SOURCES(1), .ROM_BYTES(1024), .RAM_BYTES(1024),
+  `else
   mcu_platform #(
     .PIPELINED(PIPELINED), .DEBUG(1), .IRQ_SOURCES(1), .ROM_BYTES(1024), .RAM_BYTES(1024),
+  `endif
     .ROM_INIT("build/platform/boot.hex")
   ) dut (
     .clk_i(clk), .rst_ni(rst_n), .external_irq_i(external_irq),
@@ -29,6 +34,16 @@ module platform_tb;
   `include "sim/jtag_tasks.svh"
 
   logic [31:0] value;
+`ifdef ASIC_PLATFORM_TEST
+  logic read_was_accepted = 0;
+  always @(posedge clk) if (rst_n) begin
+    if (read_was_accepted && (!dut.d_ready || dut.d_fault))
+      $fatal(1, "ASIC data read missed its one-cycle response");
+    if ((dut.u_memory.take_data || dut.mmio_busy) && dut.u_memory.take_fetch)
+      $fatal(1, "ASIC shared bus issued two requests");
+    read_was_accepted <= dut.u_memory.take_data && !dut.d_write;
+  end
+`endif
   initial begin
     wait (boot_pass);
     repeat (6) tick(1);
@@ -57,7 +72,9 @@ module platform_tb;
     if (trap && cause == 32'h8000_000b) seen_external <= 1;
     if (trap && cause == 5) seen_load_fault <= 1;
     if (trap && cause == 7) seen_store_fault <= 1;
+    `ifndef ASIC_PLATFORM_TEST
     if (dut.sram_accept) split_reads <= split_reads + 1;
+    `endif
     if (dut.d_valid && dut.d_write && dut.d_ready && dut.d_addr == 32'h8000_0008) begin
       case (dut.d_wdata)
         0: external_irq <= 0;

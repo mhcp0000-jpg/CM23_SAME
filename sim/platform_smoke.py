@@ -44,6 +44,10 @@ def main():
     run(args.iverilog, "-g2012", "-s", "platform_memory_tb", "-o", model,
         "-f", "rtl/files.f", "sim/platform_memory_tb.sv")
     run(args.vvp, model)
+    model = BUILD / "asic-platform.vvp"
+    run(args.iverilog, "-g2012", "-s", "platform_tb", "-DASIC_PLATFORM_TEST",
+        "-Pplatform_tb.PIPELINED=0", "-o", model, "-f", "rtl/files.f", "sim/platform_tb.sv")
+    run(args.vvp, model)
 
 
 if __name__ == "__main__":

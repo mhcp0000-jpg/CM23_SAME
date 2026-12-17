@@ -57,7 +57,7 @@ module debug_tb;
     .retire_valid_o(retire), .trap_valid_o(trap), .retire_pc_o(), .retire_insn_o(),
     .retire_wdata_o(), .retire_rd_o(), .trap_cause_o(),
     .jtag_tck_i(tck), .jtag_tms_i(tms), .jtag_tdi_i(tdi), .jtag_tdo_o(tdo),
-    .debug_bus_o(debug_bus), .ndmreset_o(ndmreset)
+    .debug_bus_o(debug_bus), .ndmreset_o(ndmreset), .local_mmio_busy_o()
   );
 
   `include "sim/jtag_tasks.svh"
