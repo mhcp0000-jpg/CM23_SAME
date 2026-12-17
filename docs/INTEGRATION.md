@@ -30,7 +30,7 @@ CLINT 창 64 KiB와 PLIC 창 4 MiB는 저 레벨에서 SoC가 소비합니다. �
 
 외부 IRQ 기본 개수는 8개이며 `IRQ_SOURCES`로 1–31개를 설정할 수 있습니다. 각 입력은 2단 동기화되는 레벨 신호입니다. 외부 발생원은 서비스될 때까지 레벨을 유지해야 합니다. PLIC은 가장 높은 priority, 동률이면 가장 낮은 ID를 선택합니다. priority가 threshold보다 높을 때 MEIP가 활성화되며, claim은 threshold와 독립적으로 수행됩니다. 읽기 claim은 pending을 지우고, 완료 시 여전히 올라가 있는 레벨은 다시 pending이 됩니다.
 
-`retire_valid_o`는 완료 명령의 PC·인코딩·GPR 기록을 표시합니다. `trap_valid_o`는 별도의 사건이고 `trap_cause_o[31]`은 interrupt flag입니다. S-mode, debug module, DMA, ROM/SRAM 매크로, DFT와 Arm ABI는 이 통합에 포함되지 않습니다.
+`retire_valid_o`는 완료 명령의 PC·인코딩·GPR 기록을 표시합니다. `trap_valid_o`는 별도의 사건이고 `trap_cause_o[31]`은 interrupt flag입니다. SoC의 `DEBUG=1`에서 JTAG 디버그와 트레이스 버퍼를 선택할 수 있습니다. [디버그 통합 안내](DEBUG.md)
 
 사양 [RISC-V Privileged Architecture](https://docs.riscv.org/reference/isa/_attachments/riscv-privileged.pdf) · [RISC-V PLIC](https://docs.riscv.org/reference/plic/introduction.html)
 

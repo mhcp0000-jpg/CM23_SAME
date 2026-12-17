@@ -45,6 +45,7 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
       .sram_accept_i(split_accept), .sram_rsp_valid_i(ram_read_pending),
       .sram_rsp_fault_i(ram_read_fault), .sram_rsp_data_i(ram_read_data),
       .external_irq_i(sources),
+      .jtag_tck_i(1'b0), .jtag_tms_i(1'b1), .jtag_tdi_i(1'b0), .jtag_tdo_o(), .debug_bus_o(),
       .retire_valid_o(retire_valid), .retire_pc_o(retire_pc),
       .retire_insn_o(retire_insn), .retire_rd_o(retire_rd),
       .retire_wdata_o(retire_wdata), .trap_valid_o(trap_valid), .trap_cause_o(trap_cause)
@@ -60,6 +61,8 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
       .sram_accept_i(split_accept), .sram_rsp_valid_i(ram_read_pending),
       .sram_rsp_fault_i(ram_read_fault), .sram_rsp_data_i(ram_read_data),
       .irq_software_i(irq[0]), .irq_timer_i(irq[1]), .irq_external_i(irq[2]),
+      .dbg_halt_i(1'b0), .dbg_resume_i(1'b0), .dbg_reg_write_i(1'b0),
+      .dbg_reg_i(16'b0), .dbg_wdata_i(32'b0), .dbg_halted_o(), .dbg_rdata_o(),
       .retire_valid_o(retire_valid), .retire_pc_o(retire_pc),
       .retire_insn_o(retire_insn), .retire_rd_o(retire_rd),
       .retire_wdata_o(retire_wdata), .trap_valid_o(trap_valid), .trap_cause_o(trap_cause)

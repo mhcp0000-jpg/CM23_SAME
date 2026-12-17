@@ -4,4 +4,6 @@ rtl/mcu_pmp.sv
 rtl/mcu_core.sv
 rtl/mcu_clint.sv
 rtl/mcu_plic.sv
+rtl/mcu_jtag_dtm.sv
+rtl/mcu_debug.sv
 rtl/mcu_soc.sv

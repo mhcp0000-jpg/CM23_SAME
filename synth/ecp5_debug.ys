@@ -1,0 +1,8 @@
+read_slang --top mcu_soc -G PIPELINED=1 -G DEBUG=1 -f rtl/files.f
+synth_ecp5 -top mcu_soc -run begin:map_luts
+check -latchonly -assert
+abc -lut 4
+clean
+synth_ecp5 -top mcu_soc -run map_cells:edif
+check -assert
+write_json build/mcu_soc_debug_ecp5.json

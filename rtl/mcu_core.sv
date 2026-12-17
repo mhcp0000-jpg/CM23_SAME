@@ -1,6 +1,7 @@
 module mcu_core #(
   parameter bit PIPELINED = 1'b0,
-  parameter logic [31:0] RESET_PC = 32'h8000_0000
+  parameter logic [31:0] RESET_PC = 32'h8000_0000,
+  parameter bit DEBUG = 1'b0
 ) (
   input  logic clk_i, rst_ni,
   output logic if_valid_o,
@@ -22,7 +23,12 @@ module mcu_core #(
   output logic retire_valid_o, trap_valid_o,
   output logic [31:0] retire_pc_o, retire_insn_o, retire_wdata_o,
   output logic [4:0] retire_rd_o,
-  output logic [31:0] trap_cause_o
+  output logic [31:0] trap_cause_o,
+  input logic dbg_halt_i, dbg_resume_i, dbg_reg_write_i,
+  input logic [15:0] dbg_reg_i,
+  input logic [31:0] dbg_wdata_i,
+  output logic dbg_halted_o,
+  output logic [31:0] dbg_rdata_o
 );
 `ifdef FORMAL
   logic formal_past_valid = 0;
@@ -31,6 +37,12 @@ module mcu_core #(
   logic [31:0] pc_q, raw_q, insn, expanded, sequential_pc, next_pc;
   logic valid_q, fetch_fault_q, second_fault_q, compressed_q, compressed_illegal;
   logic sleeping_q, transaction_q;
+  logic halted_q, stepping_q, step_issued_q, debug_stop, debug_block, debug_break;
+  logic dcsr_step_q, dcsr_ebreakm_q, dcsr_ebreaku_q;
+  logic [2:0] debug_cause_q;
+  logic debug_gpr_write, gpr_write;
+  logic [4:0] gpr_write_addr;
+  logic [31:0] gpr_write_data;
   logic [31:0] insn_q, wb_pc_q, wb_raw_q, wb_value_q, wb_address_q;
   logic expand_error, expand_error_q, wb_valid_q, wb_load_q, wb_count_q;
   logic [4:0] wb_rd_q, x_rd;
@@ -185,7 +197,8 @@ module mcu_core #(
   assign interrupt_pending = |pending;
   assign irq_cause = pending[11] ? 32'h8000_000b :
                      pending[3] ? 32'h8000_0003 : 32'h8000_0007;
-  assign irq_boundary = rst_ni && (mie_enable_q || !machine_q) && interrupt_pending && !transaction_q && !deferred_fault_q;
+  assign irq_boundary = rst_ni && !debug_block && !(DEBUG && stepping_q) &&
+                        (mie_enable_q || !machine_q) && interrupt_pending && !transaction_q && !deferred_fault_q;
   assign interrupt_take = irq_boundary && (!PIPELINED || !wb_valid_q);
 
   always_comb begin
@@ -445,7 +458,42 @@ module mcu_core #(
   assign load_value = load_data(d_rdata_i, address[1:0], funct3);
   assign wb_read = load_data(sram_rsp_data_i, wb_address_q[1:0], wb_funct3_q);
 
-  assign d_valid_o = rst_ni && valid_q && !irq_boundary && x_ready && legal && mem &&
+  assign dbg_halted_o = DEBUG && halted_q;
+  assign debug_gpr_write = dbg_halted_o && dbg_reg_write_i &&
+                           dbg_reg_i > 16'h1000 && dbg_reg_i < 16'h1020;
+  // The hart and debugger share a single physical register-file write port.
+  assign gpr_write = debug_gpr_write || (retire_valid_o && retire_rd_o != 0);
+  assign gpr_write_addr = debug_gpr_write ? dbg_reg_i[4:0] : retire_rd_o;
+  assign gpr_write_data = debug_gpr_write ? dbg_wdata_i : retire_wdata_o;
+  assign debug_break = valid_q && !fetch_fault_q && !second_fault_q &&
+                       instruction_pmp_ok && !(compressed_q && compressed_illegal) &&
+                       insn == 32'h0010_0073 && (machine_q ? dcsr_ebreakm_q : dcsr_ebreaku_q);
+  assign debug_stop = DEBUG && !halted_q && !transaction_q && !deferred_fault_q &&
+                      (dbg_halt_i || debug_break || step_issued_q);
+  assign debug_block = DEBUG && (halted_q || debug_stop);
+  always_comb begin
+    dbg_rdata_o = 0;
+    if (dbg_halted_o) begin
+      case (dbg_reg_i)
+        16'h0300: dbg_rdata_o = {14'b0, mprv_q, 4'b0, mpp, 3'b0, mpie_q, 3'b0, mie_enable_q, 3'b0};
+        16'h0301: dbg_rdata_o = 32'h4010_1104;
+        16'h07a4: dbg_rdata_o = 1; // No trigger types are implemented.
+        16'h07b0: begin
+          dbg_rdata_o[31:28] = 4;
+          dbg_rdata_o[15] = dcsr_ebreakm_q;
+          dbg_rdata_o[12] = dcsr_ebreaku_q;
+          dbg_rdata_o[8:6] = debug_cause_q;
+          dbg_rdata_o[2] = dcsr_step_q;
+          dbg_rdata_o[1:0] = machine_q ? 2'b11 : 2'b00;
+        end
+        16'h07b1: dbg_rdata_o = pc_q;
+        default: if (dbg_reg_i > 16'h1000 && dbg_reg_i < 16'h1020)
+          dbg_rdata_o = registers[dbg_reg_i[4:0]];
+      endcase
+    end
+  end
+
+  assign d_valid_o = rst_ni && !debug_block && valid_q && !irq_boundary && x_ready && legal && mem &&
                      !fetch_fault_q && !second_fault_q && !(compressed_q && compressed_illegal) &&
                      !misaligned && pmp_allow[0] && instruction_pmp_ok && !deferred_fault_q;
   assign d_write_o = store;
@@ -455,12 +503,12 @@ module mcu_core #(
   assign exception = deferred_fault_q || !legal || fetch_fault_q || second_fault_q || !instruction_pmp_ok ||
                      (compressed_q && compressed_illegal) ||
                      (mem && (misaligned || !pmp_allow[0] || (!split_read && d_ready_i && d_fault_i)));
-  assign div_start = rst_ni && valid_q && divide && !exception &&
+  assign div_start = rst_ni && !debug_block && valid_q && divide && !exception &&
                      !irq_boundary && x_ready && !div_busy && !div_done;
-  assign finish = rst_ni && valid_q && !irq_boundary && x_ready && !exception &&
+  assign finish = rst_ni && !debug_block && valid_q && !irq_boundary && x_ready && !exception &&
                   (!mem || split_read || d_ready_i) && (!divide || div_done);
   assign take_trap = wb_fault || interrupt_take ||
-                     (rst_ni && valid_q && exception && (!PIPELINED || !wb_valid_q));
+                     (rst_ni && !debug_block && valid_q && exception && (!PIPELINED || !wb_valid_q));
   assign trap_cause_o = wb_fault ? 32'd5 : (interrupt_take ? irq_cause : cause);
   assign trap_valid_o = take_trap;
   assign trap_pc = {mtvec_q[31:2], 2'b0} +
@@ -475,7 +523,7 @@ module mcu_core #(
 
   // Fetch sequentially alongside execution. The fetch port is a stateless probe.
   assign if_addr_o = valid_q ? sequential_pc : pc_q;
-  assign fetch_probe = rst_ni && !sleeping_q && !take_trap &&
+  assign fetch_probe = rst_ni && !debug_block && !sleeping_q && !take_trap &&
                        (!valid_q || (finish && (PIPELINED ? !redirect_needed : next_pc == sequential_pc) && !sleep && !fence_i &&
                         !return_trap && !(csr_do_write && (pmpcfg_select || pmpaddr_select))));
   assign if_valid_o = fetch_probe && pmp_allow[2];
@@ -483,6 +531,13 @@ module mcu_core #(
   always_ff @(posedge clk_i) begin
     if (!rst_ni) begin
       pc_q <= RESET_PC;
+      halted_q <= 0;
+      stepping_q <= 0;
+      step_issued_q <= 0;
+      dcsr_step_q <= 0;
+      dcsr_ebreakm_q <= 0;
+      dcsr_ebreaku_q <= 0;
+      debug_cause_q <= 0;
       valid_q <= 0;
       sleeping_q <= 0;
       transaction_q <= 0;
@@ -519,10 +574,43 @@ module mcu_core #(
       cycle_q <= 0;
       instret_q <= 0;
     end else begin
+      if (DEBUG) begin
+        if (debug_stop && (!PIPELINED || !wb_valid_q)) begin
+          halted_q <= 1;
+          valid_q <= 0;
+          sleeping_q <= 0;
+          stepping_q <= 0;
+          step_issued_q <= 0;
+          debug_cause_q <= step_issued_q ? 3'd4 : (debug_break ? 3'd1 : 3'd3);
+        end
+        if (halted_q && dbg_resume_i) begin
+          halted_q <= 0;
+          stepping_q <= dcsr_step_q;
+        end
+        if (stepping_q && (finish || take_trap)) step_issued_q <= 1;
+        if (halted_q && dbg_reg_write_i) begin
+          case (dbg_reg_i)
+            16'h0300: begin
+              mie_enable_q <= dbg_wdata_i[3];
+              mpie_q <= dbg_wdata_i[7];
+              mpp_machine_q <= dbg_wdata_i[12:11] == 2'b11;
+              mprv_q <= dbg_wdata_i[17];
+            end
+            16'h07b0: begin
+              dcsr_step_q <= dbg_wdata_i[2];
+              dcsr_ebreaku_q <= dbg_wdata_i[12];
+              dcsr_ebreakm_q <= dbg_wdata_i[15];
+              machine_q <= dbg_wdata_i[1:0] == 2'b11;
+            end
+            16'h07b1: pc_q <= {dbg_wdata_i[31:1], 1'b0};
+            default: ;
+          endcase
+        end
+      end
       if (!inhibit_q[0]) cycle_q <= cycle_q + 1'b1;
       if (instret_increment) instret_q <= instret_q + 1'b1;
       if (PIPELINED && (wb_retire || wb_fault)) wb_valid_q <= 0;
-      if (retire_valid_o && retire_rd_o != 0) registers[retire_rd_o] <= retire_wdata_o;
+      if (gpr_write) registers[gpr_write_addr] <= gpr_write_data;
       if (sleeping_q && interrupt_pending) sleeping_q <= 0;
       if (div_start || (d_valid_o && !split_read && !d_ready_i)) transaction_q <= 1;
       if (PIPELINED && wb_valid_q && d_valid_o && !split_read && d_ready_i && d_fault_i)
@@ -618,6 +706,10 @@ module mcu_core #(
     if (!formal_past_valid) assume (!rst_ni);
     if (formal_past_valid && rst_ni) begin
       assert (!(retire_valid_o && trap_valid_o));
+      if (DEBUG && dbg_halted_o) begin
+        assert (!valid_q && !wb_valid_q && !transaction_q);
+        assert (!if_valid_o && !d_valid_o && !retire_valid_o && !trap_valid_o);
+      end
       if (PIPELINED) begin
         if (sram_rsp_valid_i) assume (wb_valid_q && wb_load_q);
         assert (!wb_fault || (!d_valid_o && !finish));

@@ -1,5 +1,7 @@
 # CM23_SAME
 
+[JTAG 디버그와 온칩 트레이스](docs/DEBUG.md)
+
 Cortex-M23급 정수 처리량을 목표로 구현한 RV32IMC 마이크로컨트롤러 SoC 프로토타입입니다. 기본 합성 top인 `mcu_soc`는 단일 발행 2단 코어, M/U-mode, Zicsr/Zifencei, PMP, CLINT, PLIC을 포함합니다. 펌웨어 대상은 RISC-V ILP32입니다.
 
 | 경로 | 내용 |
