@@ -7,3 +7,5 @@ rtl/mcu_plic.sv
 rtl/mcu_jtag_dtm.sv
 rtl/mcu_debug.sv
 rtl/mcu_soc.sv
+rtl/mcu_boot_memory.sv
+rtl/mcu_platform.sv

@@ -2,6 +2,8 @@
 
 합성 top은 `mcu_soc`입니다. CPU 단독 통합에는 `mcu_core`를 사용할 수 있습니다. SoC는 RV32IMC CPU, 8개 설정 가능한 PMP 엔트리, 1-hart CLINT와 1-context PLIC을 포함합니다. 시스템 ROM, SRAM, 외부 버스 어댑터는 top 포트에 연결합니다.
 
+내장 ROM과 SRAM까지 포함하는 top은 `mcu_platform`입니다. [MCU 플랫폼 주소 맵과 부팅 방법](PLATFORM.md)
+
 ## 메모리와 리셋
 
 기본 리셋 주소는 `0x80000000`입니다. `rst_ni`는 동기식 active-low이며 코어 클록에 맞춰 입력해야 합니다. x0은 항상 0이고 다른 GPR의 초기값은 미정입니다.
