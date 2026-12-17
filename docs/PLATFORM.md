@@ -2,6 +2,8 @@
 
 `mcu_platform`은 기존 `mcu_soc`의 RV32IMC·PMP·CLINT·PLIC·JTAG에 부트 ROM과 SRAM을 연결한 합성 top입니다. 외부 메모리 또는 상위 버스에 연결하는 경우에는 기존 `mcu_soc` 인터페이스를 사용할 수 있습니다.
 
+![mcu_platform의 명령어 경로, 데이터 버스 및 인터럽트 연결](diagrams/platform_connections.png)
+
 ```mermaid
 flowchart LR
     CORE["RV32IMC · PMP"]

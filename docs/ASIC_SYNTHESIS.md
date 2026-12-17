@@ -11,6 +11,12 @@
 | 기본 SRAM | **4096 word × 32 bit × 4뱅크**, 64 KiB, `0x8000_0000` |
 | JTAG | `DEBUG=1` 선택 시 사용, 코어와 별도의 `jtag_tck_i` |
 
+## 블록 다이어그램
+
+![공용 버스의 M/S 연결과 JTAG Debug Module](diagrams/asic_jtag_connections.png)
+
+![2단계 코어의 F/F, GPR·CSR, JTAG 정지 및 레지스터 접근](diagrams/asic_core_debug_registers_detailed.png)
+
 ## 포트와 사이클
 
 코어는 2단계 고정입니다. Fetch와 데이터 주소의 발행은 공용 버스에서 중재하고 LOAD/STORE 및 MMIO를 우선합니다. 주소 중재와 뱅크 선택은 조합 회로입니다. 매크로가 주소를 받는 에지와 코어가 결과를 기록하는 에지 사이가 1사이클입니다. 응답 대상·뱅크·fetch 주소를 저장하는 레지스터는 매크로 수락 에지와 병렬로 갱신합니다.
