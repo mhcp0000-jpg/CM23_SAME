@@ -1,0 +1,1483 @@
+{
+  "configuration": {
+    "top": "mcu_asic_top",
+    "isa": "RV32IMC_Zicsr_Zifencei",
+    "stages": 2,
+    "rom_bytes": 4096,
+    "ram_bytes": 65536,
+    "pmp_entries": 8,
+    "irq_sources": 8,
+    "fetch_bits": 64,
+    "early_compressed_decode": true,
+    "debug_in_synthesis": true
+  },
+  "rtl_sha256_normalized_lf": {
+    "rtl/mcu_asic_top.sv": "a5a48d70e1f1acff280156e6220cd2e717f79ea89bcb7ca83c272214838a375f",
+    "rtl/mcu_boot_memory.sv": "7dd8784773a432d5bc95aecdd43dd3d1d40a206b8f6eaac0337489d580177ddd",
+    "rtl/mcu_clint.sv": "1ca4c6c952d5120f168d144dd67c0e4131e22d8a3552092409ba53079e538823",
+    "rtl/mcu_core.sv": "5e06c12a43696e1e5a2b1879369e0a3076ff06ab1dd00b7d3e5671b55de414da",
+    "rtl/mcu_debug.sv": "a786b3af76fec7d87eed06a2569e22ac351f79679560004b44f7c9c2569e4cfc",
+    "rtl/mcu_divider.sv": "fe1bbd1ea46a1d2a986765ab512604e81c76d55f3158a3ddf39adf5673221ef9",
+    "rtl/mcu_jtag_dtm.sv": "786e42014274b15c0b15835dd56b7c9ecc58bed02b620196cf4a3cd74ca59a07",
+    "rtl/mcu_platform.sv": "409c09543d19621c4b50b138a5a5850e5964226f90fd0da940d97bbfd9612f5b",
+    "rtl/mcu_plic.sv": "e217754b8e64d7c9204669a4ce0541960d73c900a850b7d1062a5233328a24d9",
+    "rtl/mcu_pmp.sv": "9b63ba254ff2f6a7c94533c01848490e24f692aec3445f1fc9ce8cb50da56eed",
+    "rtl/mcu_shared_memory.sv": "c518d8c917cbc88b21dba5db1d4e9db560a340dfb760f1f56985ad2dc0fdabdd",
+    "rtl/mcu_soc.sv": "77df388b8447ad68c93b62bdf2a0191c20bc2965e8331ee4e817a43d29c03f46",
+    "rtl/mcu_sram_1rw.sv": "65048fd40ba46010c5cc99c71b04129a7b8bcca8517991e064b5ea59d336ecec",
+    "rtl/rv_c_expander.sv": "f076edabe62ba5321d1eb9ee7a66147444a233036f3a01629d9f85dc7195cb01"
+  },
+  "upstream_revisions": {
+    "riscv-tests": "3df703cd52d5f0d8224e3c50bf03c6cb70efff98",
+    "riscv-arch-test": "6e8a45123f14cebfb3df151a0e7b849b4389b33b",
+    "coremark": "f6eafef0b8cefea82b3e6fc07535131792e5d1c5",
+    "sail-riscv": "e5acebb04ff573e93203596486b831a5974117c3"
+  },
+  "tools": {
+    "Verilator": "5.050",
+    "Icarus": "12.0 devel",
+    "GCC": "xPack 15.2.0",
+    "Yosys": "0.69+77",
+    "Sail": "0.16 RV32",
+    "OpenOCD": "0.12.0+dev-01523-gb6ee13720-dirty",
+    "Liberty": "Nangate45 typical"
+  },
+  "regression": {
+    "verilator_64k": {
+      "riscv_tests_passed": 57,
+      "expected_failures": [
+        "rv32ui-ma_data"
+      ],
+      "integer_reference_cases": 3186,
+      "sail_retirements_matched": 21102,
+      "directed_passed": [
+        "soc",
+        "pmp"
+      ]
+    },
+    "verilator_256k": {
+      "riscv_tests_passed": 57,
+      "expected_failures": [
+        "rv32ui-ma_data"
+      ],
+      "integer_reference_cases": 3186,
+      "sail_retirements_matched": 21082,
+      "directed_passed": [
+        "soc",
+        "pmp"
+      ]
+    },
+    "iverilog_64k": {
+      "riscv_tests_passed": 57,
+      "expected_failures": [
+        "rv32ui-ma_data"
+      ],
+      "integer_reference_cases": 3186,
+      "sail_retirements_matched": 0,
+      "directed_passed": [
+        "soc",
+        "pmp"
+      ]
+    },
+    "verilator_debug_64k": {
+      "riscv_tests_passed": 57,
+      "expected_failures": [
+        "rv32ui-ma_data"
+      ],
+      "integer_reference_cases": 3186,
+      "sail_retirements_matched": 21102,
+      "directed_passed": [
+        "soc",
+        "pmp"
+      ]
+    }
+  },
+  "act_sail_signatures_256k": {
+    "isa": {
+      "passed": 74,
+      "selected": 74,
+      "cases": {
+        "I-add-00": true,
+        "I-addi-00": true,
+        "I-and-00": true,
+        "I-andi-00": true,
+        "I-auipc-00": true,
+        "I-beq-00": true,
+        "I-bge-00": true,
+        "I-bgeu-00": true,
+        "I-blt-00": true,
+        "I-bltu-00": true,
+        "I-bne-00": true,
+        "I-fence-00": true,
+        "I-jal-00": true,
+        "I-jalr-00": true,
+        "I-lb-00": true,
+        "I-lbu-00": true,
+        "I-lh-00": true,
+        "I-lhu-00": true,
+        "I-lui-00": true,
+        "I-lw-00": true,
+        "I-nop-00": true,
+        "I-or-00": true,
+        "I-ori-00": true,
+        "I-sb-00": true,
+        "I-sh-00": true,
+        "I-sll-00": true,
+        "I-slli-00": true,
+        "I-slt-00": true,
+        "I-slti-00": true,
+        "I-sltiu-00": true,
+        "I-sltu-00": true,
+        "I-sra-00": true,
+        "I-srai-00": true,
+        "I-srl-00": true,
+        "I-srli-00": true,
+        "I-sub-00": true,
+        "I-sw-00": true,
+        "I-xor-00": true,
+        "I-xori-00": true,
+        "M-div-00": true,
+        "M-divu-00": true,
+        "M-mul-00": true,
+        "M-mulh-00": true,
+        "M-mulhsu-00": true,
+        "M-mulhu-00": true,
+        "M-rem-00": true,
+        "M-remu-00": true,
+        "Zca-c.add-00": true,
+        "Zca-c.addi-00": true,
+        "Zca-c.addi16sp-00": true,
+        "Zca-c.addi4spn-00": true,
+        "Zca-c.and-00": true,
+        "Zca-c.andi-00": true,
+        "Zca-c.beqz-00": true,
+        "Zca-c.bnez-00": true,
+        "Zca-c.j-00": true,
+        "Zca-c.jal-00": true,
+        "Zca-c.jalr-00": true,
+        "Zca-c.jr-00": true,
+        "Zca-c.li-00": true,
+        "Zca-c.lui-00": true,
+        "Zca-c.lw-00": true,
+        "Zca-c.lwsp-00": true,
+        "Zca-c.mv-00": true,
+        "Zca-c.nop-00": true,
+        "Zca-c.or-00": true,
+        "Zca-c.slli-00": true,
+        "Zca-c.srai-00": true,
+        "Zca-c.srli-00": true,
+        "Zca-c.sub-00": true,
+        "Zca-c.sw-00": true,
+        "Zca-c.swsp-00": true,
+        "Zca-c.xor-00": true,
+        "Zifencei-fence.i-00": true
+      }
+    },
+    "privileged_pmp": {
+      "passed": 56,
+      "selected": 56,
+      "cases": {
+        "PMPSm_all_entries_check-00": true,
+        "PMPSm_cfg_A_all-00": true,
+        "PMPSm_cfg_A_off_all-00": true,
+        "PMPSm_cfg_A_tor_bot-00": true,
+        "PMPSm_cfg_A_tor_zero-00": true,
+        "PMPSm_cfg_L_access_all-00": true,
+        "PMPSm_cfg_L_modify_napot-00": true,
+        "PMPSm_cfg_L_modify_off-00": true,
+        "PMPSm_cfg_L_modify_tor-00": true,
+        "PMPSm_cfg_na4_all-00": true,
+        "PMPSm_cfg_napot_all-00": true,
+        "PMPSm_cfg_tor_all-00": true,
+        "PMPSm_cfg_tor_check-01-00": true,
+        "PMPSm_cfg_tor_check-02-00": true,
+        "PMPSm_cfg_tor_check-03-00": true,
+        "PMPSm_cfg_XWR_all-01-00": true,
+        "PMPSm_cfg_XWR_all-02-00": true,
+        "PMPSm_cfg_XWR_all-03-00": true,
+        "PMPSm_cfg_XWR_all-04-00": true,
+        "PMPSm_grain-00": true,
+        "PMPSm_grain_check-00": true,
+        "PMPSm_na4_legal_lxwr-00": true,
+        "PMPSm_napot_legal_lxwr-01-00": true,
+        "PMPSm_napot_legal_lxwr-02-00": true,
+        "PMPSm_pmpcfg_walk_01-00": true,
+        "PMPSm_pmpcfg_walk_02-00": true,
+        "PMPSm_pmpcfg_walk_03-00": true,
+        "PMPSm_pmpcfg_walk_04-00": true,
+        "PMPSm_pmpcfg_walk_05-00": true,
+        "PMPSm_priority-00": true,
+        "PMPSm_priority_off-00": true,
+        "PMPSm_tor_legal_lxwr-01-00": true,
+        "PMPSm_tor_legal_lxwr-02-00": true,
+        "PMPU_cfg_A_off-00": true,
+        "PMPU_cfg_XWR-00": true,
+        "PMPU_cfg_XWR_unlocked-00": true,
+        "PMPU_csr_access-00": true,
+        "PMPU_mprv_check-01-00": true,
+        "PMPU_mprv_check-02-00": true,
+        "PMPU_na4_legal_lxwr-00": true,
+        "PMPU_napot_legal_lxwr-01-00": true,
+        "PMPU_napot_legal_lxwr-02-00": true,
+        "PMPU_tor_legal_lxwr-01-00": true,
+        "PMPU_tor_legal_lxwr-02-00": true,
+        "PMPZca_aligned_na4-00": true,
+        "PMPZca_aligned_napot-00": true,
+        "PMPZca_aligned_off-00": true,
+        "PMPZca_aligned_tor-00": true,
+        "PMPZca_cret_na4-00": true,
+        "PMPZca_cret_napot-00": true,
+        "PMPZca_cret_tor-00": true,
+        "PMPZca_legal_lwrx-00": true,
+        "PMPZca_misaligned_na4-00": true,
+        "PMPZca_misaligned_napot-00": true,
+        "PMPZca_misaligned_off-00": true,
+        "PMPZca_misaligned_tor-00": true
+      }
+    }
+  },
+  "act_sail_signatures_64k": {
+    "status": "blocked_by_upstream_elf_link_size"
+  },
+  "platform_random": {
+    "cycles": 40000,
+    "fetches": 10908,
+    "reads": 8032,
+    "writes": 7907,
+    "conflicts": 16295
+  },
+  "formal": {
+    "asic_core_bound_8": "PASS",
+    "shared_memory_bound_12": "PASS",
+    "peripherals": "PASS",
+    "pmp_aligned_2entry_32bit": "PASS",
+    "pmp_aligned_8entry_8bit": "PASS",
+    "pmp_aligned_word_bounds_32bit": "PASS",
+    "pmp_aligned_8entry_32bit_direct": "stopped_without_result"
+  },
+  "debug": {
+    "iverilog_platform": "PASS",
+    "verilator_platform": "PASS",
+    "legacy_2stage": "PASS",
+    "legacy_3stage": "PASS",
+    "rtl_openocd": "PASS",
+    "rtl_gdb": "PASS",
+    "nangate45_gate_openocd": "PASS"
+  },
+  "coverage_256k": {
+    "samples": 190,
+    "modules": {
+      "rtl/mcu_asic_top.sv": {
+        "toggle": {
+          "hit": 516,
+          "points": 646,
+          "zero_hit_lines": [
+            15,
+            16,
+            17,
+            18,
+            20,
+            22,
+            27
+          ]
+        }
+      },
+      "rtl/mcu_clint.sv": {
+        "toggle": {
+          "hit": 432,
+          "points": 564,
+          "zero_hit_lines": [
+            5,
+            14
+          ]
+        },
+        "line": {
+          "hit": 17,
+          "points": 17,
+          "zero_hit_lines": []
+        },
+        "branch": {
+          "hit": 8,
+          "points": 8,
+          "zero_hit_lines": []
+        }
+      },
+      "rtl/mcu_core.sv": {
+        "toggle": {
+          "hit": 3708,
+          "points": 5566,
+          "zero_hit_lines": [
+            8,
+            10,
+            22,
+            23,
+            26,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            39,
+            40,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            59,
+            61,
+            62,
+            67,
+            68,
+            69,
+            70,
+            77,
+            82,
+            84,
+            85,
+            86,
+            87,
+            125,
+            128
+          ]
+        },
+        "branch": {
+          "hit": 135,
+          "points": 190,
+          "zero_hit_lines": [
+            157,
+            158,
+            164,
+            170,
+            172,
+            190,
+            255,
+            425,
+            480,
+            481,
+            502,
+            510,
+            515,
+            537,
+            543,
+            544,
+            545,
+            546,
+            547,
+            550,
+            605,
+            606,
+            612,
+            613,
+            615,
+            619,
+            620,
+            626,
+            646,
+            650,
+            661,
+            663,
+            670,
+            676
+          ]
+        },
+        "line": {
+          "hit": 97,
+          "points": 112,
+          "zero_hit_lines": [
+            424,
+            465,
+            466,
+            467,
+            468,
+            469,
+            504,
+            512,
+            513,
+            622,
+            632,
+            633,
+            639,
+            640
+          ]
+        }
+      },
+      "rtl/mcu_divider.sv": {
+        "toggle": {
+          "hit": 804,
+          "points": 806,
+          "zero_hit_lines": [
+            2,
+            9
+          ]
+        },
+        "branch": {
+          "hit": 22,
+          "points": 22,
+          "zero_hit_lines": []
+        },
+        "line": {
+          "hit": 2,
+          "points": 2,
+          "zero_hit_lines": []
+        }
+      },
+      "rtl/mcu_plic.sv": {
+        "toggle": {
+          "hit": 179,
+          "points": 330,
+          "zero_hit_lines": [
+            5,
+            9,
+            10,
+            14,
+            15,
+            16,
+            17
+          ]
+        },
+        "line": {
+          "hit": 17,
+          "points": 17,
+          "zero_hit_lines": []
+        },
+        "branch": {
+          "hit": 16,
+          "points": 16,
+          "zero_hit_lines": []
+        }
+      },
+      "rtl/mcu_pmp.sv": {
+        "toggle": {
+          "hit": 1373,
+          "points": 2668,
+          "zero_hit_lines": [
+            8,
+            9,
+            10,
+            11,
+            12,
+            14,
+            18,
+            21,
+            22,
+            25,
+            26,
+            27
+          ]
+        },
+        "line": {
+          "hit": 16,
+          "points": 16,
+          "zero_hit_lines": []
+        },
+        "branch": {
+          "hit": 11,
+          "points": 14,
+          "zero_hit_lines": [
+            142,
+            156,
+            199
+          ]
+        }
+      },
+      "rtl/mcu_shared_memory.sv": {
+        "branch": {
+          "hit": 37,
+          "points": 44,
+          "zero_hit_lines": [
+            52,
+            123,
+            126,
+            152,
+            176,
+            177
+          ]
+        },
+        "toggle": {
+          "hit": 1301,
+          "points": 1664,
+          "zero_hit_lines": [
+            11,
+            13,
+            30,
+            31,
+            34,
+            35,
+            39,
+            40,
+            43
+          ]
+        },
+        "line": {
+          "hit": 11,
+          "points": 12,
+          "zero_hit_lines": [
+            168
+          ]
+        }
+      },
+      "rtl/mcu_soc.sv": {
+        "line": {
+          "hit": 3,
+          "points": 3,
+          "zero_hit_lines": []
+        },
+        "branch": {
+          "hit": 9,
+          "points": 14,
+          "zero_hit_lines": [
+            88,
+            89,
+            90,
+            91,
+            92
+          ]
+        },
+        "toggle": {
+          "hit": 831,
+          "points": 1424,
+          "zero_hit_lines": [
+            13,
+            14,
+            16,
+            26,
+            27,
+            29,
+            31,
+            32,
+            33,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44
+          ]
+        }
+      },
+      "rtl/mcu_sram_1rw.sv": {
+        "toggle": {
+          "hit": 170,
+          "points": 170,
+          "zero_hit_lines": []
+        },
+        "line": {
+          "hit": 2,
+          "points": 2,
+          "zero_hit_lines": []
+        },
+        "branch": {
+          "hit": 6,
+          "points": 6,
+          "zero_hit_lines": []
+        }
+      },
+      "rtl/rv_c_expander.sv": {
+        "line": {
+          "hit": 43,
+          "points": 48,
+          "zero_hit_lines": [
+            225,
+            228,
+            231,
+            254,
+            330
+          ]
+        },
+        "branch": {
+          "hit": 12,
+          "points": 20,
+          "zero_hit_lines": [
+            108,
+            127,
+            150,
+            208,
+            233,
+            274,
+            318
+          ]
+        },
+        "toggle": {
+          "hit": 235,
+          "points": 250,
+          "zero_hit_lines": [
+            5,
+            70,
+            71,
+            72,
+            75,
+            76
+          ]
+        }
+      }
+    }
+  },
+  "coverage_debug_platform": {
+    "samples": 1,
+    "modules": {
+      "rtl/mcu_asic_top.sv": {
+        "toggle": {
+          "hit": 490,
+          "points": 632,
+          "zero_hit_lines": [
+            18,
+            20,
+            22,
+            27
+          ]
+        }
+      },
+      "rtl/mcu_clint.sv": {
+        "toggle": {
+          "hit": 356,
+          "points": 562,
+          "zero_hit_lines": [
+            13,
+            14,
+            15
+          ]
+        },
+        "line": {
+          "hit": 13,
+          "points": 17,
+          "zero_hit_lines": [
+            30,
+            41,
+            42,
+            62
+          ]
+        },
+        "branch": {
+          "hit": 7,
+          "points": 8,
+          "zero_hit_lines": [
+            55
+          ]
+        }
+      },
+      "rtl/mcu_core.sv": {
+        "toggle": {
+          "hit": 2898,
+          "points": 5566,
+          "zero_hit_lines": [
+            10,
+            22,
+            23,
+            26,
+            28,
+            33,
+            39,
+            40,
+            42,
+            44,
+            45,
+            46,
+            47,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            59,
+            60,
+            61,
+            62,
+            64,
+            66,
+            67,
+            68,
+            69,
+            70,
+            75,
+            78,
+            82,
+            84,
+            85,
+            86,
+            87,
+            89,
+            90,
+            92,
+            125,
+            128
+          ]
+        },
+        "branch": {
+          "hit": 133,
+          "points": 190,
+          "zero_hit_lines": [
+            157,
+            158,
+            170,
+            172,
+            190,
+            238,
+            297,
+            309,
+            313,
+            317,
+            349,
+            358,
+            368,
+            374,
+            391,
+            392,
+            425,
+            429,
+            434,
+            510,
+            537,
+            543,
+            544,
+            545,
+            546,
+            547,
+            550,
+            605,
+            612,
+            644,
+            646,
+            650,
+            661,
+            663,
+            670,
+            676,
+            686
+          ]
+        },
+        "line": {
+          "hit": 59,
+          "points": 112,
+          "zero_hit_lines": [
+            214,
+            217,
+            218,
+            219,
+            223,
+            224,
+            225,
+            228,
+            229,
+            230,
+            231,
+            232,
+            233,
+            297,
+            309,
+            313,
+            317,
+            321,
+            344,
+            345,
+            346,
+            352,
+            353,
+            356,
+            361,
+            362,
+            363,
+            368,
+            369,
+            370,
+            371,
+            372,
+            373,
+            377,
+            378,
+            389,
+            404,
+            424,
+            430,
+            433,
+            465,
+            466,
+            467,
+            468,
+            469,
+            701,
+            704,
+            705,
+            706,
+            707,
+            708,
+            709,
+            713
+          ]
+        }
+      },
+      "rtl/mcu_debug.sv": {
+        "toggle": {
+          "hit": 750,
+          "points": 1274,
+          "zero_hit_lines": [
+            7,
+            11,
+            15,
+            17,
+            18,
+            23,
+            25,
+            28,
+            30,
+            31,
+            32,
+            33,
+            35,
+            36,
+            37,
+            38
+          ]
+        },
+        "line": {
+          "hit": 17,
+          "points": 32,
+          "zero_hit_lines": [
+            100,
+            106,
+            107,
+            108,
+            109,
+            122,
+            143,
+            172,
+            173,
+            174,
+            183,
+            184,
+            205,
+            206,
+            207
+          ]
+        },
+        "branch": {
+          "hit": 43,
+          "points": 56,
+          "zero_hit_lines": [
+            82,
+            127,
+            129,
+            131,
+            134,
+            144,
+            170,
+            179,
+            188,
+            192,
+            201,
+            216
+          ]
+        }
+      },
+      "rtl/mcu_divider.sv": {
+        "toggle": {
+          "hit": 142,
+          "points": 806,
+          "zero_hit_lines": [
+            2,
+            4,
+            5,
+            7,
+            8,
+            9,
+            10,
+            11
+          ]
+        },
+        "branch": {
+          "hit": 5,
+          "points": 22,
+          "zero_hit_lines": [
+            18,
+            20,
+            31,
+            32,
+            35,
+            36,
+            40,
+            43,
+            48,
+            49
+          ]
+        },
+        "line": {
+          "hit": 1,
+          "points": 2,
+          "zero_hit_lines": [
+            30
+          ]
+        }
+      },
+      "rtl/mcu_jtag_dtm.sv": {
+        "toggle": {
+          "hit": 424,
+          "points": 442,
+          "zero_hit_lines": [
+            7,
+            18,
+            19,
+            20,
+            22
+          ]
+        },
+        "line": {
+          "hit": 26,
+          "points": 36,
+          "zero_hit_lines": [
+            37,
+            38,
+            44,
+            45,
+            79,
+            80,
+            87,
+            90,
+            92,
+            100
+          ]
+        },
+        "branch": {
+          "hit": 36,
+          "points": 52,
+          "zero_hit_lines": [
+            34,
+            36,
+            37,
+            38,
+            41,
+            43,
+            44,
+            45,
+            85,
+            95,
+            98,
+            101
+          ]
+        }
+      },
+      "rtl/mcu_plic.sv": {
+        "toggle": {
+          "hit": 145,
+          "points": 220,
+          "zero_hit_lines": [
+            10,
+            14,
+            15,
+            16
+          ]
+        },
+        "line": {
+          "hit": 14,
+          "points": 17,
+          "zero_hit_lines": [
+            48,
+            50,
+            78
+          ]
+        },
+        "branch": {
+          "hit": 16,
+          "points": 16,
+          "zero_hit_lines": []
+        }
+      },
+      "rtl/mcu_pmp.sv": {
+        "toggle": {
+          "hit": 296,
+          "points": 2668,
+          "zero_hit_lines": [
+            8,
+            9,
+            10,
+            11,
+            12,
+            14,
+            15,
+            16,
+            17,
+            18,
+            21,
+            22,
+            25,
+            26,
+            27
+          ]
+        },
+        "line": {
+          "hit": 14,
+          "points": 16,
+          "zero_hit_lines": [
+            86,
+            96
+          ]
+        },
+        "branch": {
+          "hit": 6,
+          "points": 14,
+          "zero_hit_lines": [
+            87,
+            97,
+            142,
+            156,
+            196,
+            199
+          ]
+        }
+      },
+      "rtl/mcu_shared_memory.sv": {
+        "branch": {
+          "hit": 38,
+          "points": 44,
+          "zero_hit_lines": [
+            52,
+            123,
+            126,
+            176,
+            177
+          ]
+        },
+        "toggle": {
+          "hit": 1117,
+          "points": 1664,
+          "zero_hit_lines": [
+            13,
+            29,
+            30,
+            31,
+            34,
+            35,
+            39,
+            40,
+            41,
+            43
+          ]
+        },
+        "line": {
+          "hit": 11,
+          "points": 12,
+          "zero_hit_lines": [
+            168
+          ]
+        }
+      },
+      "rtl/mcu_soc.sv": {
+        "line": {
+          "hit": 3,
+          "points": 3,
+          "zero_hit_lines": []
+        },
+        "branch": {
+          "hit": 14,
+          "points": 14,
+          "zero_hit_lines": []
+        },
+        "toggle": {
+          "hit": 1163,
+          "points": 1530,
+          "zero_hit_lines": [
+            16,
+            26,
+            27,
+            29,
+            31,
+            33,
+            38,
+            40,
+            42,
+            49
+          ]
+        }
+      },
+      "rtl/mcu_sram_1rw.sv": {
+        "toggle": {
+          "hit": 148,
+          "points": 154,
+          "zero_hit_lines": [
+            10
+          ]
+        },
+        "line": {
+          "hit": 2,
+          "points": 2,
+          "zero_hit_lines": []
+        },
+        "branch": {
+          "hit": 6,
+          "points": 6,
+          "zero_hit_lines": []
+        }
+      },
+      "rtl/rv_c_expander.sv": {
+        "line": {
+          "hit": 18,
+          "points": 48,
+          "zero_hit_lines": [
+            19,
+            30,
+            101,
+            107,
+            120,
+            126,
+            139,
+            149,
+            187,
+            189,
+            195,
+            201,
+            207,
+            210,
+            213,
+            216,
+            219,
+            225,
+            228,
+            231,
+            254,
+            267,
+            273,
+            287,
+            299,
+            301,
+            313,
+            317,
+            330
+          ]
+        },
+        "branch": {
+          "hit": 1,
+          "points": 20,
+          "zero_hit_lines": [
+            108,
+            127,
+            150,
+            172,
+            208,
+            233,
+            274,
+            288,
+            289,
+            318
+          ]
+        },
+        "toggle": {
+          "hit": 169,
+          "points": 250,
+          "zero_hit_lines": [
+            5,
+            70,
+            71,
+            72,
+            75,
+            76
+          ]
+        }
+      }
+    }
+  },
+  "coremark": {
+    "short_32_iterations": {
+      "cycles": 13175481,
+      "instructions": 9222912,
+      "iterations": 32,
+      "ipc": 0.7000057151613668,
+      "coremark_per_mhz": 2.4287538344899895,
+      "status": 9,
+      "modeled_clock_hz": 100000000,
+      "modeled_seconds": 0.13175481,
+      "optimization": "-O2",
+      "crc": [
+        "0xe9f5",
+        "0xe714",
+        "0x1fd7",
+        "0x8e3a",
+        "0x8799"
+      ],
+      "memory_profile": {
+        "window_cycles": 13175520,
+        "ram_reads": 1750447,
+        "ram_stores": 453407,
+        "read_wait_cycles": 1750447
+      },
+      "data_ram_timing": "shared_registered",
+      "pipeline_stages": 2
+    },
+    "long_640_iterations": {
+      "cycles": 263498380,
+      "instructions": 184450686,
+      "iterations": 640,
+      "ipc": 0.7000069070633376,
+      "coremark_per_mhz": 2.4288574373777934,
+      "status": 1,
+      "modeled_clock_hz": 20000000,
+      "modeled_seconds": 13.174919,
+      "optimization": "-O2",
+      "crc": [
+        "0xe9f5",
+        "0xe714",
+        "0x1fd7",
+        "0x8e3a",
+        "0x382f"
+      ],
+      "memory_profile": {
+        "window_cycles": 263498419,
+        "ram_reads": 35007265,
+        "ram_stores": 9067125,
+        "read_wait_cycles": 35007265
+      },
+      "data_ram_timing": "shared_registered",
+      "pipeline_stages": 2
+    },
+    "baseline_cycles": 24226347,
+    "normalized_comparison": [
+      1.3208759868,
+      1.575602737,
+      1.923231683,
+      2.147133245,
+      2.309891591,
+      2.428753834
+    ],
+    "debug_O3": {
+      "cycles": 13731059,
+      "instructions": 9350887,
+      "iterations": 32,
+      "ipc": 0.6810026087572707,
+      "coremark_per_mhz": 2.330483031206843,
+      "status": 9,
+      "modeled_clock_hz": 100000000,
+      "modeled_seconds": 0.13731059,
+      "optimization": "-O3",
+      "crc": [
+        "0xe9f5",
+        "0xe714",
+        "0x1fd7",
+        "0x8e3a",
+        "0x8799"
+      ],
+      "memory_profile": {
+        "window_cycles": 13731098,
+        "ram_reads": 1743623,
+        "ram_stores": 446838,
+        "read_wait_cycles": 1743623
+      },
+      "data_ram_timing": "shared_registered",
+      "pipeline_stages": 2
+    },
+    "debug_Os": {
+      "cycles": 16820165,
+      "instructions": 11619427,
+      "iterations": 32,
+      "ipc": 0.6908033898597309,
+      "coremark_per_mhz": 1.902478364510693,
+      "status": 9,
+      "modeled_clock_hz": 100000000,
+      "modeled_seconds": 0.16820165,
+      "optimization": "-Os",
+      "crc": [
+        "0xe9f5",
+        "0xe714",
+        "0x1fd7",
+        "0x8e3a",
+        "0x8799"
+      ],
+      "memory_profile": {
+        "window_cycles": 16820207,
+        "ram_reads": 2090894,
+        "ram_stores": 552638,
+        "read_wait_cycles": 2090894
+      },
+      "data_ram_timing": "shared_registered",
+      "pipeline_stages": 2
+    }
+  },
+  "nangate45_mapping": {
+    "sram_blackboxes": 4,
+    "abc_target_ps": 2500,
+    "liberty_sha256": "8d540a4d4cf6d09d27c87ad067857a9c0c2eeb023ab7a56e058cd3113db4e9b1",
+    "comparison": {
+      "asic-nangate-base": {
+        "delay_ps": 3491.11,
+        "standard_cell_area_um2": 72538.998
+      },
+      "asic-compare-narrow": {
+        "delay_ps": 3576.87,
+        "standard_cell_area_um2": 75527.242
+      },
+      "asic-compare-wide": {
+        "delay_ps": 3613.2,
+        "standard_cell_area_um2": 75975.718
+      },
+      "asic-compare-wide-early": {
+        "delay_ps": 3273.18,
+        "standard_cell_area_um2": 76462.232
+      },
+      "asic-final-nangate-late": {
+        "delay_ps": 3440.43,
+        "standard_cell_area_um2": 69479.2
+      },
+      "asic-final-nangate": {
+        "delay_ps": 3074.97,
+        "standard_cell_area_um2": 70339.178
+      }
+    }
+  },
+  "ecp5_route": {
+    "fmax": {
+      "$glbnet$clk_i$TRELLIS_IO_IN": {
+        "achieved": 30.14136505126953,
+        "constraint": 30
+      },
+      "$glbnet$jtag_tck_i$TRELLIS_IO_IN": {
+        "achieved": 216.87269592285156,
+        "constraint": 30
+      }
+    },
+    "utilization": {
+      "ALU54B": {
+        "available": 78,
+        "used": 0
+      },
+      "CLKDIVF": {
+        "available": 4,
+        "used": 0
+      },
+      "DCCA": {
+        "available": 56,
+        "used": 2
+      },
+      "DCSC": {
+        "available": 2,
+        "used": 0
+      },
+      "DCUA": {
+        "available": 2,
+        "used": 0
+      },
+      "DDRDLL": {
+        "available": 4,
+        "used": 0
+      },
+      "DLLDELD": {
+        "available": 8,
+        "used": 0
+      },
+      "DP16KD": {
+        "available": 208,
+        "used": 34
+      },
+      "DQSBUFM": {
+        "available": 14,
+        "used": 0
+      },
+      "DTR": {
+        "available": 1,
+        "used": 0
+      },
+      "ECLKBRIDGECS": {
+        "available": 2,
+        "used": 0
+      },
+      "ECLKSYNCB": {
+        "available": 10,
+        "used": 0
+      },
+      "EHXPLLL": {
+        "available": 4,
+        "used": 0
+      },
+      "EXTREFB": {
+        "available": 2,
+        "used": 0
+      },
+      "GSR": {
+        "available": 1,
+        "used": 0
+      },
+      "IOLOGIC": {
+        "available": 224,
+        "used": 0
+      },
+      "JTAGG": {
+        "available": 1,
+        "used": 0
+      },
+      "MULT18X18D": {
+        "available": 156,
+        "used": 4
+      },
+      "OSCG": {
+        "available": 1,
+        "used": 0
+      },
+      "PCSCLKDIV": {
+        "available": 2,
+        "used": 0
+      },
+      "SEDGA": {
+        "available": 1,
+        "used": 0
+      },
+      "SIOLOGIC": {
+        "available": 141,
+        "used": 0
+      },
+      "TRELLIS_COMB": {
+        "available": 83640,
+        "used": 12679
+      },
+      "TRELLIS_ECLKBUF": {
+        "available": 8,
+        "used": 0
+      },
+      "TRELLIS_FF": {
+        "available": 83640,
+        "used": 1615
+      },
+      "TRELLIS_IO": {
+        "available": 365,
+        "used": 150
+      },
+      "TRELLIS_RAMW": {
+        "available": 10455,
+        "used": 80
+      },
+      "USRMCLK": {
+        "available": 1,
+        "used": 0
+      }
+    },
+    "core_critical_path_start": {
+      "cell": "u_soc.u_core.insn_q_TRELLIS_FF_Q_17",
+      "loc": [
+        32,
+        28
+      ],
+      "port": "Q"
+    },
+    "core_critical_path_end": {
+      "cell": "u_memory.rom.0.1",
+      "loc": [
+        31,
+        46
+      ],
+      "port": "ADB9"
+    },
+    "core_critical_path_ns": 33.177000269293785,
+    "logic_ns": 7.51,
+    "routing_ns": 25.67
+  },
+  "pmp_natural_reference_vectors": 120000
+}

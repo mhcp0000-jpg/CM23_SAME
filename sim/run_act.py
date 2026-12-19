@@ -51,6 +51,8 @@ def main():
     parser.add_argument("--sim", choices=("verilator", "iverilog"), default="verilator")
     parser.add_argument("--coverage-dir", type=Path, help="save samples from an instrumented Verilator model")
     parser.add_argument("--model-dir", type=Path, help="use a previously built SoC simulator directory")
+    parser.add_argument("--asic", action="store_true", help="label real ASIC shared-bus regression artifacts")
+    parser.add_argument("--ram-bytes", type=int, choices=(65536, 262144), default=262144)
     parser.add_argument("--vvp", default=os.environ.get("VVP", "vvp"))
     parser.add_argument("--sram1", action="store_true", help="enable the testbench one-cycle SRAM model")
     parser.add_argument("--waitstates", action="store_true")
@@ -59,6 +61,8 @@ def main():
     parser.add_argument("--pmp-smoke", action="store_true", help="limit --pmp to the directed smoke subset")
     parser.add_argument("--case", help="run one ACT test stem")
     args = parser.parse_args()
+    if args.asic and (not args.model_dir or args.waitstates):
+        parser.error("--asic requires the matching ASIC model directory and real SRAM timing")
     args.sail = args.sail.resolve()
     args.sail_config = args.sail_config.resolve()
     if args.coverage_dir:
@@ -69,7 +73,7 @@ def main():
     args.binary_dir = args.model_dir or Path("build") / f"{args.sim}-soc-model"
     vendor = args.arch_test.resolve()
     upstream_config = vendor / "config" / "sail" / "sail-rv64-max"
-    build = BUILD_ROOT / f"act-{args.sim}{'-pmp' if args.pmp else ''}{'-waitstates' if args.waitstates else ''}"
+    build = BUILD_ROOT / f"act-{args.sim}{'-asic-' + str(args.ram_bytes) if args.asic else ''}{'-pmp' if args.pmp else ''}{'-waitstates' if args.waitstates else ''}"
     build.mkdir(parents=True, exist_ok=True)
     if args.pmp:
         profile = args.sail_config.read_text(encoding="utf-8")
@@ -86,8 +90,8 @@ def main():
     (build / "rvmodel_macros.h").write_text(DUT_MACROS)
     (build / "rvmodel_macros_upstream.h").write_bytes((upstream_config / "rvmodel_macros.h").read_bytes())
     link = (upstream_config / "link.ld").read_text()
-    link = link.replace("RAM_LENGTH = 0x80000000", "RAM_LENGTH = 0x40000")
-    link = link.replace("STACK_SIZE = 0x20000", "STACK_SIZE = 0x4000")
+    link = link.replace("RAM_LENGTH = 0x80000000", f"RAM_LENGTH = {args.ram_bytes:#x}")
+    link = link.replace("STACK_SIZE = 0x20000", "STACK_SIZE = 0x1000" if args.ram_bytes == 65536 else "STACK_SIZE = 0x4000")
     (build / "link.ld").write_text(link)
 
     def run(source):

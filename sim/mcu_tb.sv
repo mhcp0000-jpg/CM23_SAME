@@ -1,4 +1,8 @@
-module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
+module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0,
+                parameter integer ASIC = 0, parameter integer RAM_BYTES = 262144,
+                parameter integer FETCH_BUFFER = 1, parameter integer PREFETCH = 1,
+                parameter integer REDIRECT_FETCH = 1, parameter integer WIDE_FETCH = 1,
+                parameter integer EARLY_DECODE = 1, parameter integer ASIC_DEBUG = 0);
   localparam logic [31:0] RAM_BASE = 32'h8000_0000;
   localparam integer RAM_WORDS = 65536;
   logic [31:0] memory [0:RAM_WORDS-1];
@@ -29,8 +33,51 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
   longint unsigned max_cycles = 2000000;
   integer trace_file = 0;
   string image_file, trace_name;
+  localparam logic [31:0] HOSTIF_BASE = ASIC != 0 ? RAM_BASE + 32'(RAM_BYTES/2) - 256 : 32'h1000_0000;
+  logic image_loaded = 0;
 
-  if (SOC != 0) begin : g_soc
+  if (ASIC != 0) begin : g_asic
+    mcu_asic_top #(.DEBUG(ASIC_DEBUG != 0), .RAM_BYTES(RAM_BYTES), .TIMER_TICK_CYCLES(4),
+                  .FETCH_BUFFER(FETCH_BUFFER != 0), .PREFETCH(PREFETCH != 0),
+                  .REDIRECT_FETCH(REDIRECT_FETCH != 0), .WIDE_FETCH(WIDE_FETCH != 0),
+                  .EARLY_DECODE(EARLY_DECODE != 0)) dut (
+      .clk_i(clk), .rst_ni(rst_n), .external_irq_i(sources),
+      .jtag_tck_i(1'b0), .jtag_tms_i(1'b1), .jtag_tdi_i(1'b0), .jtag_tdo_o(), .ndmreset_o(),
+      .retire_valid_o(retire_valid), .retire_pc_o(retire_pc), .retire_insn_o(retire_insn),
+      .retire_wdata_o(retire_wdata), .retire_rd_o(retire_rd), .trap_valid_o(trap_valid), .trap_cause_o(trap_cause)
+    );
+    assign if_valid = dut.if_valid;
+    assign if_addr = dut.if_addr;
+    assign if_ready = dut.if_ready;
+    assign if_data = dut.if_data;
+    assign if_fault = dut.if_fault;
+    assign d_valid = dut.d_valid;
+    assign d_write = dut.d_write;
+    assign d_ready = dut.d_ready;
+    assign d_fault = dut.d_fault;
+    assign d_addr = dut.d_addr;
+    assign d_wdata = dut.d_wdata;
+    assign d_strb = dut.d_strb;
+    assign d_rdata = dut.d_rdata;
+    // A test-only ROM trampoline boots the same SRAM ELF that Sail runs.
+    initial begin
+      wait (image_loaded);
+      dut.u_memory.rom[0] = 32'h8000_02b7;
+      dut.u_memory.rom[1] = 32'h0002_8067;
+    end
+    for (genvar bank = 0; bank < 4; bank++) begin : preload
+      initial begin
+        wait (image_loaded);
+        for (int index = 0; index < RAM_BYTES/16; index++)
+          dut.u_memory.g_bank[bank].u_sram.mem[index] =
+              memory[WIDE_FETCH != 0 ? 4*index+bank : bank*(RAM_BYTES/16)+index];
+      end
+    end
+    always @(posedge clk) if (rst_n) begin
+      if ((dut.u_memory.take_data || dut.mmio_busy) && dut.u_memory.take_fetch)
+        $fatal(1, "Shared bus issued multiple requests");
+    end
+  end else if (SOC != 0) begin : g_soc
 `ifdef GATE_SIM
     mcu_soc dut (
 `else
@@ -74,6 +121,7 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
 
   assign if_offset = if_addr - RAM_BASE;
   assign data_offset = d_addr - RAM_BASE;
+  if (ASIC == 0) begin : g_external_memory
   assign if_word0 = memory[if_offset[17:2]];
   assign if_word1 = memory[if_offset[17:2] + 16'd1];
   assign if_data = if_addr[1] ? {if_word1[15:0], if_word0[31:16]} : if_word0;
@@ -111,6 +159,12 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
       end
     end
   end
+  end
+  if (ASIC != 0) begin
+    assign ram_data = data_offset < RAM_BYTES;
+    assign mmio_data = 0;
+    assign split_accept = 0;
+  end
 
   initial begin
     if (!$value$plusargs("image=%s", image_file)) $fatal(1, "Missing +image");
@@ -125,6 +179,7 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
     end
     for (integer i = 0; i < RAM_WORDS; i++) memory[i] = 0;
     $readmemh(image_file, memory);
+    image_loaded = 1;
     repeat (3) @(negedge clk);
     rst_n = 1;
   end
@@ -146,7 +201,7 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
       end
       if (cycles >= max_cycles) $fatal(1, "Timeout pc=%h cause=%h", if_addr, trap_cause);
       if (retire_valid && trap_valid) $fatal(1, "Retirement and trap in the same cycle");
-      if (trace_file != 0 && retire_valid)
+      if (trace_file != 0 && retire_valid && (ASIC == 0 || retire_pc >= RAM_BASE))
         $fdisplay(trace_file, "%08x %08x %02x %08x", retire_pc, retire_insn, retire_rd, retire_wdata);
       if (trace_file != 0 && trap_valid)
         $fdisplay(trace_file, "trap %08x %08x", retire_pc, trap_cause);
@@ -155,11 +210,11 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
         $finish;
       end
       if (d_valid && d_ready && d_write && !d_fault) begin
-        if (ram_data) begin
+        if (ASIC == 0 && ram_data) begin
           for (integer lane = 0; lane < 4; lane++)
             if (d_strb[lane]) memory[data_offset[17:2]][8*lane +: 8] <= d_wdata[8*lane +: 8];
         end
-        if (d_addr == 32'h1000_000c) begin
+        if (d_addr == HOSTIF_BASE + 12 && tohost == 0) begin
           $display("WORD %08x", d_wdata);
           if (d_wdata == 32'h50460001) timing_window <= 1;
           if (d_wdata == 32'h50460002) begin
@@ -167,7 +222,7 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
             $display("MEM_PROFILE %0d %0d %0d %0d", timed_cycles, timed_reads, timed_stores, timed_read_wait);
           end
         end
-        if (d_addr == 32'h1000_0018) begin
+        if (d_addr == HOSTIF_BASE + 24 && tohost == 0) begin
           sources <= d_wdata[7:0];
           irq_delay <= d_wdata[15:8];
           scheduled_irq <= d_wdata[2:0];
@@ -181,7 +236,7 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0);
             $finish;
           end
         end
-        if (d_addr == 32'h1000_0014) begin
+        if (d_addr == HOSTIF_BASE + 20 && tohost == 0) begin
           if (d_wdata != 0) $fatal(1, "Exit failure %08x", d_wdata);
           if (PIPELINE != 0) exit_pending <= 1;
           else begin

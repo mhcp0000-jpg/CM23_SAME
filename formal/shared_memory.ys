@@ -1,0 +1,7 @@
+read_slang --top mcu_shared_memory -D FORMAL -G RAM_BYTES=32 -G ROM_BYTES=8 -f rtl/files.f
+prep -top mcu_shared_memory -flatten
+memory_map
+opt_clean
+async2sync
+chformal -lower
+sat -seq 12 -timeout 180 -set-assumes -prove-asserts -verify

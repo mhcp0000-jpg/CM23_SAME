@@ -19,7 +19,7 @@ def divide(lhs, rhs):
     return quotient, lhs - quotient * rhs
 
 
-def generate(path: Path, seed=0x23):
+def generate(path: Path, seed=0x23, partition=None):
     random = Random(seed)
     edges = (0, 1, 2, 31, 32, 0x7fffffff, 0x80000000, 0xfffffffe, MASK)
     ops = {
@@ -47,13 +47,16 @@ def generate(path: Path, seed=0x23):
         "  la s0, tohost",
     ]
     checks = 0
-    for op, evaluate in ops.items():
+    for op_index, (op, evaluate) in enumerate(ops.items()):
         operands = [(a, b) for a in edges for b in edges]
         operands += [(random.getrandbits(32), random.getrandbits(32)) for _ in range(96)]
         for a, b in operands:
             checks += 1
             expected = evaluate(a, b) & MASK
             rd = random.choice(("a0", "a1", "a2"))
+            if partition is not None and op_index // 3 != partition:
+                checks -= 1
+                continue
             lines += [
                 f"  li a0, 0x{a:08x}", f"  li a1, 0x{b:08x}",
                 f"  {op} {rd}, a0, a1", f"  li a3, 0x{expected:08x}",

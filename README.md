@@ -6,7 +6,9 @@
 
 [2단계 공용 버스 ASIC 합성 가이드](docs/ASIC_SYNTHESIS.md)
 
-Cortex-M23급 정수 처리량을 목표로 구현한 RV32IMC 마이크로컨트롤러 SoC 프로토타입입니다. 기본 합성 top인 `mcu_soc`는 단일 발행 2단 코어, M/U-mode, Zicsr/Zifencei, PMP, CLINT, PLIC을 포함합니다. 펌웨어 대상은 RISC-V ILP32입니다.
+[최신 ASIC 통합 검증 및 성능 결과](docs/ASIC_VERIFICATION.md)
+
+Cortex-M23급 정수 처리량을 목표로 구현한 RV32IMC 마이크로컨트롤러 SoC 프로토타입입니다. 최종 ASIC 합성 top은 `mcu_asic_top`입니다. 단일 발행 2단 코어, M/U-mode, Zicsr/Zifencei, 8-entry PMP, CLINT, PLIC, 부트 ROM, 64 KiB SRAM 및 선택형 JTAG 디버그를 포함합니다. 펌웨어 대상은 RISC-V ILP32입니다. `mcu_soc`는 외부 메모리 인터페이스용 통합 top입니다.
 
 | 경로 | 내용 |
 | --- | --- |

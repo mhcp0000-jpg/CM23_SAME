@@ -24,7 +24,7 @@ def command(args, *, timeout=240):
     )
 
 
-def load_elf(elf):
+def load_elf(elf, ram_bytes=0x40000):
     """Emit sparse little-endian words, including PT_LOAD zero fill."""
     data = elf.read_bytes()
     if data[:7] != b"\x7fELF\x01\x01\x01":
@@ -40,7 +40,7 @@ def load_elf(elf):
         )
         if kind != 1 or memsize == 0:
             continue
-        if not BASE <= addr <= addr + memsize <= BASE + 0x40000 or size > memsize:
+        if not BASE <= addr <= addr + memsize <= BASE + ram_bytes or size > memsize:
             raise ValueError(f"Segment outside simulation RAM: {addr:#x}+{memsize:#x}")
         if offset + size > len(data):
             raise ValueError("Truncated load segment")
@@ -61,17 +61,30 @@ def load_elf(elf):
 
 def build_firmware(args, name, sources, extra=()):
     elf = BUILD / f"{name}.elf"
+    linker = "sw/link.ld"
+    defines = []
+    if args.asic:
+        half = args.ram_bytes // 2
+        linker = BUILD / "asic-link.ld"
+        source = (ROOT / "sw/link.ld").read_text()
+        source = source.replace("LENGTH = 128K", f"LENGTH = {half}", 1)
+        source = source.replace(f"LENGTH = {half}", f"LENGTH = {half - 256}", 1)
+        source = source.replace("ORIGIN = 0x80020000, LENGTH = 128K",
+                                f"ORIGIN = 0x{BASE+half:08x}, LENGTH = {half}")
+        linker.write_text(source)
+        defines = [f"-DHOSTIF_BASE_ADDR=0x{BASE+half-256:08x}",
+                   f"-DPMP_TEST_BASE=0x{BASE+half:08x}"]
     command([
         args.gcc, "-march=rv32imc_zicsr_zifencei", "-mabi=ilp32",
         "-mcmodel=medany", "-msmall-data-limit=0", "-nostartfiles", "-nostdlib",
-        "-Wl,--build-id=none", "-T", "sw/link.ld",
-        *extra, *sources, "-lgcc", "-o", elf.relative_to(ROOT),
+        "-Wl,--build-id=none", "-T", linker,
+        *defines, *extra, *sources, "-lgcc", "-o", elf.relative_to(ROOT),
     ])
     return elf
 
 
 def simulate(args, elf, *, wait=False, tohost=None, trace=False, sram_fault=False, limit=2_000_000):
-    image = load_elf(elf)
+    image = load_elf(elf, getattr(args, "ram_bytes", 0x40000))
     extra = [f"+image={image.relative_to(ROOT).as_posix()}", f"+max={limit}"]
     if wait:
         extra.append("+waitstates")
@@ -213,7 +226,7 @@ def coremark(args):
             ("window_cycles", "ram_reads", "ram_stores", "read_wait_cycles"),
             map(int, profile.groups()),
         ))
-    report["data_ram_timing"] = "registered_read" if args.sram1 else "zero_wait"
+    report["data_ram_timing"] = "shared_registered" if args.asic else ("registered_read" if args.sram1 else "zero_wait")
     report["pipeline_stages"] = 3 if args.pipeline else 2
     text = json.dumps(report, indent=2)
     print(text)
@@ -233,6 +246,16 @@ def main():
     parser.add_argument("--pipeline", action="store_true", help="enable the three-stage core profile")
     parser.add_argument("--sram1", action="store_true", help="model synchronous data RAM with a one-cycle read response")
     parser.add_argument("--soc", action="store_true", help="test the CLINT/PLIC SoC top")
+    parser.add_argument("--asic", action="store_true", help="test the real two-stage shared-bus ASIC top")
+    parser.add_argument("--asic-debug", action="store_true", help="include the ASIC JTAG and Debug Module in the regression")
+    parser.add_argument("--no-fetch-buffer", action="store_true", help="compare ASIC performance without the instruction word buffer")
+    parser.add_argument("--no-prefetch", action="store_true", help="compare ASIC performance without speculative sequential fetch")
+    parser.add_argument("--no-redirect-fetch", action="store_true", help="compare ASIC performance without early branch-target fetch")
+    parser.add_argument("--narrow-fetch", action="store_true", help="compare 32-bit and 64-bit banked instruction fetch")
+    parser.add_argument("--early-decode", action=argparse.BooleanOptionalAction, default=True,
+                        help="expand compressed instructions before the EX register (ASIC default)")
+    parser.add_argument("--ram-bytes", type=int, choices=[65536, 262144],
+                        help="RAM capacity (ASIC defaults to 65536, other profiles to 262144)")
     parser.add_argument("--coverage", action="store_true", help="collect Verilator line and toggle coverage")
     parser.add_argument("--directed-only", action="store_true", help="stop after directed assembly tests")
     parser.add_argument("--build-dir", type=Path, help="isolate model and run artifacts under a build directory")
@@ -248,6 +271,14 @@ def main():
     parser.add_argument("--coremark-clock-hz", type=int, default=100_000_000)
     parser.add_argument("--coremark-only", action="store_true", help="run only the selected CoreMark workload")
     args = parser.parse_args()
+    if args.ram_bytes is None:
+        args.ram_bytes = 65536 if args.asic else 262144
+    if args.asic:
+        if args.pipeline or args.gate_netlist or args.upstream_waitstates:
+            parser.error("--asic uses the actual fixed two-stage, synchronous shared bus")
+        args.soc = True
+    elif args.asic_debug:
+        parser.error("--asic-debug requires --asic")
     if bool(args.sail) != bool(args.sail_config):
         parser.error("--sail and --sail-config must be supplied together")
     if args.coremark_clock_hz < 1:
@@ -269,6 +300,10 @@ def main():
     variant = f"{args.sim}-soc" if args.soc else args.sim
     if args.pipeline:
         variant += "-pipeline"
+    if args.asic:
+        variant += f"-asic-{args.ram_bytes}"
+        if args.asic_debug:
+            variant += "-debug"
     if args.gate_netlist:
         variant += "-gate"
     BUILD = BUILD_ROOT / variant
@@ -291,10 +326,25 @@ def main():
             print(command([
                 args.verilator, "--binary", "--timing", "-j", "4", "--top-module",
                 "mcu_tb", "--Mdir", args.binary_dir, f"-GSOC={int(args.soc)}", f"-GPIPELINE={int(args.pipeline)}",
+                f"-GASIC={int(args.asic)}", f"-GRAM_BYTES={args.ram_bytes}",
+                f"-GASIC_DEBUG={int(args.asic_debug)}",
+                f"-GFETCH_BUFFER={int(not args.no_fetch_buffer)}",
+                f"-GPREFETCH={int(not args.no_prefetch)}",
+                f"-GREDIRECT_FETCH={int(not args.no_redirect_fetch)}",
+                f"-GWIDE_FETCH={int(not args.narrow_fetch)}",
+                f"-GEARLY_DECODE={int(args.early_decode)}",
                 *(["--coverage-line", "--coverage-toggle"] if args.coverage else []), *files,
             ]))
         else:
-            command([args.iverilog, "-g2012", "-s", "mcu_tb", f"-Pmcu_tb.SOC={int(args.soc)}", f"-Pmcu_tb.PIPELINE={int(args.pipeline)}", "-o", args.binary_dir / "mcu.vvp", *files])
+            command([args.iverilog, "-g2012", "-s", "mcu_tb", f"-Pmcu_tb.SOC={int(args.soc)}",
+                     f"-Pmcu_tb.PIPELINE={int(args.pipeline)}", f"-Pmcu_tb.ASIC={int(args.asic)}",
+                     f"-Pmcu_tb.ASIC_DEBUG={int(args.asic_debug)}",
+                     f"-Pmcu_tb.RAM_BYTES={args.ram_bytes}", f"-Pmcu_tb.FETCH_BUFFER={int(not args.no_fetch_buffer)}",
+                     f"-Pmcu_tb.PREFETCH={int(not args.no_prefetch)}",
+                     f"-Pmcu_tb.REDIRECT_FETCH={int(not args.no_redirect_fetch)}",
+                     f"-Pmcu_tb.WIDE_FETCH={int(not args.narrow_fetch)}",
+                     f"-Pmcu_tb.EARLY_DECODE={int(args.early_decode)}",
+                     "-o", args.binary_dir / "mcu.vvp", *files])
     if args.coremark_only:
         coremark(args)
         return 0
@@ -303,17 +353,20 @@ def main():
         directed += ("split_load",)
     for name in directed:
         elf = build_firmware(args, name, [f"tests/{name}.S"])
-        for wait in (False, True):
+        for wait in ((False,) if args.asic else (False, True)):
             print(name, "with wait states" if wait else "zero wait states", simulate(args, elf, wait=wait, sram_fault=name == "split_load"))
     if args.directed_only:
         return 0
-    generated = BUILD / "oracle.S"
-    checks = generate(generated)
-    elf = build_firmware(args, "oracle", [generated.relative_to(ROOT)])
-    output = simulate(args, elf, tohost=host_symbol(args, elf), trace=bool(args.sail))
-    print(f"Integer oracle ({checks} cases)", output)
-    if args.sail:
-        compare_sail(args, elf)
+    partitions = range(6) if args.asic and args.ram_bytes == 65536 else (None,)
+    for part in partitions:
+        name = "oracle" if part is None else f"oracle-{part}"
+        generated = BUILD / f"{name}.S"
+        checks = generate(generated, partition=part)
+        elf = build_firmware(args, name, [generated.relative_to(ROOT)])
+        output = simulate(args, elf, tohost=host_symbol(args, elf), trace=bool(args.sail))
+        print(f"Integer oracle {name} ({checks} cases)", output)
+        if args.sail:
+            compare_sail(args, elf)
     passing = upstream(args, wait=args.upstream_waitstates) if args.riscv_tests else True
     if args.coremark:
         coremark(args)

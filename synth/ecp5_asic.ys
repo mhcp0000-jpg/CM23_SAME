@@ -1,0 +1,9 @@
+read_slang --top mcu_asic_top -G DEBUG=1 -G ROM_INIT="build/platform/boot.hex" -f rtl/files.f
+synth_ecp5 -top mcu_asic_top -run begin:map_luts
+check -latchonly -assert
+abc -lut 4
+clean
+synth_ecp5 -top mcu_asic_top -run map_cells:edif
+check -assert
+stat
+write_json build/mcu_asic_ecp5.json

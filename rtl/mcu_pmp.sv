@@ -2,6 +2,7 @@ module mcu_pmp #(
   parameter int unsigned PADDR_WIDTH = 32,
   parameter int unsigned PMP_ENTRIES = 8,
   parameter int unsigned CHECK_PORTS = 3,
+  parameter bit NATURAL_WORD_ACCESS = 1'b0,
   localparam int unsigned PMP_ADDR_WIDTH = PADDR_WIDTH - 2
 ) (
   input  logic [PMP_ENTRIES*8-1:0]                   pmpcfg_i,
@@ -138,6 +139,9 @@ module mcu_pmp #(
       address_space_end[PADDR_WIDTH] = 1'b1;
       access_in_range = (access_bytes != 0) &&
                         (access_high <= address_space_end);
+      if (NATURAL_WORD_ACCESS)
+        access_in_range = check_size_i[port] <= 2 &&
+                          ((access_low & (access_bytes - 1'b1)) == 0);
 
       // No matching entry permits M-mode accesses, but S/U accesses require
       // a matching entry. An access that wraps the physical address space is
@@ -149,13 +153,23 @@ module mcu_pmp #(
         logic overlaps;
         logic full_match;
         logic permissions_ok;
-        overlaps = (region_high_decoded[entry] > region_low_decoded[entry]) &&
-                   (access_low < region_high_decoded[entry]) &&
-                   (access_high > region_low_decoded[entry]);
-        full_match = overlaps &&
+        if (NATURAL_WORD_ACCESS) begin
+          // Every PMP boundary is word-aligned. A naturally aligned byte,
+          // halfword or word cannot cross a PMP boundary, so the starting
+          // address alone determines both overlap and containment.
+          overlaps = access_in_range &&
                      (access_low >= region_low_decoded[entry]) &&
-                     (access_high <= region_high_decoded[entry]) &&
-                     access_in_range;
+                     (access_low < region_high_decoded[entry]);
+          full_match = overlaps;
+        end else begin
+          overlaps = (region_high_decoded[entry] > region_low_decoded[entry]) &&
+                     (access_low < region_high_decoded[entry]) &&
+                     (access_high > region_low_decoded[entry]);
+          full_match = overlaps &&
+                       (access_low >= region_low_decoded[entry]) &&
+                       (access_high <= region_high_decoded[entry]) &&
+                       access_in_range;
+        end
         permissions_ok =
           ((check_access_i[port] & ~entry_cfg_decoded[entry][2:0]) ==
            3'b000) &&

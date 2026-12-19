@@ -50,9 +50,16 @@ module mcu_debug #(
   assign command = write_dmi && dmi_addr_i == 7'h17 && active_q && cmderr_q == 0;
   assign reg_o = dmi_wdata_i[15:0];
   assign valid_reg = reg_o == 16'h07b0 || reg_o == 16'h07b1 ||
-                     reg_o == 16'h0300 || reg_o == 16'h0310 ||
-                     reg_o == 16'h07a0 || reg_o == 16'h07a1 ||
-                     (!dmi_wdata_i[16] && (reg_o == 16'h0301 || reg_o == 16'h07a4 ||
+                     reg_o == 16'h0300 || reg_o == 16'h0301 ||
+                     reg_o == 16'h0304 || reg_o == 16'h0305 ||
+                     reg_o == 16'h0306 || reg_o == 16'h0310 || reg_o == 16'h0320 ||
+                     (reg_o >= 16'h0340 && reg_o <= 16'h0344) ||
+                     (reg_o >= 16'h03a0 && reg_o <= 16'h03a3) ||
+                     (reg_o >= 16'h03b0 && reg_o <= 16'h03bf) ||
+                     reg_o == 16'h0b00 || reg_o == 16'h0b02 ||
+                     reg_o == 16'h0b80 || reg_o == 16'h0b82 ||
+                     reg_o == 16'h07a0 || reg_o == 16'h07a1 || reg_o == 16'h07a2 ||
+                     (!dmi_wdata_i[16] && (reg_o == 16'h07a4 ||
                        (reg_o >= 16'h0f11 && reg_o <= 16'h0f15))) ||
                      (reg_o >= 16'h1000 && reg_o < 16'h1020);
   assign valid_command = dmi_wdata_i[31:23] == 0 && dmi_wdata_i[19:18] == 0 &&

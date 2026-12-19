@@ -22,8 +22,14 @@
     mret
 1:
   .endm
+#ifndef HOSTIF_BASE_ADDR
+#define HOSTIF_BASE_ADDR 0x10000000
+#endif
+#ifndef PMP_TEST_BASE
+#define PMP_TEST_BASE 0x80020000
+#endif
 _start:
-  li s0, 0x10000000
+  li s0, HOSTIF_BASE_ADDR
   la t0, handler
   csrw mtvec, t0
   li t0, -1
@@ -48,7 +54,7 @@ _start:
   user user_ecall, 1
 
   # First matching entry wins over the permissive NAPOT fallback.
-  li s4, 0x80021000
+  li s4, PMP_TEST_BASE + 0x1000
   srli t0, s4, 2
   csrw pmpaddr0, t0
   la t0, split_upper
@@ -91,7 +97,7 @@ _start:
 after_mprv:
   # A locked TOR entry must precede the permissive NAPOT entry.
   csrw pmpcfg0, zero
-  li s4, 0x80022000
+  li s4, PMP_TEST_BASE + 0x2000
   srli t0, s4, 2
   csrw pmpaddr3, t0
   addi t1, t0, 1

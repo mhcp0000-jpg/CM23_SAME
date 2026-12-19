@@ -6,7 +6,9 @@
 #include <stdarg.h>
 #include "coremark.h"
 
+#ifndef HOSTIF_BASE_ADDR
 #define HOSTIF_BASE_ADDR 0x10000000u
+#endif
 #define HOSTIF_TOHOST_OFF 0x0cu
 #define HOSTIF_EXIT_CODE_OFF 0x14u
 

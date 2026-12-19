@@ -34,7 +34,7 @@ def allow(entries, address, size, access, machine):
     return bool(machine)
 
 
-def generate(path, sets, seed):
+def generate(path, sets, seed, natural=False):
     rand = Random(seed)
     with path.open("w") as stream:
         for _ in range(sets):
@@ -57,6 +57,8 @@ def generate(path, sets, seed):
             for _ in range(12):
                 address = (rand.choice(edges) + rand.randrange(-5, 6)) % LIMIT
                 size = rand.randrange(3)
+                if natural:
+                    address &= -(1 << size)
                 access = 1 << rand.randrange(3)
                 machine = rand.randrange(2)
                 expected = int(allow(entries, address, size, access, machine))
@@ -71,5 +73,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--sets", type=int, default=10000)
     parser.add_argument("--seed", type=lambda value: int(value, 0), default=0x23)
+    parser.add_argument("--natural", action="store_true", help="generate naturally aligned byte, halfword and word accesses")
     args = parser.parse_args()
-    generate(args.output, args.sets, args.seed)
+    generate(args.output, args.sets, args.seed, args.natural)

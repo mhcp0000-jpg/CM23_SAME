@@ -4,8 +4,11 @@
     li t6, \value
     bne \reg, t6, fail
   .endm
+#ifndef HOSTIF_BASE_ADDR
+#define HOSTIF_BASE_ADDR 0x10000000
+#endif
 _start:
-  li s0, 0x10000000
+  li s0, HOSTIF_BASE_ADDR
   li s1, 0x02000000
   li s2, 0x02004000
   li s3, 0x0c000000
@@ -121,6 +124,9 @@ trap:
   lw t0, 4(s5)
   expect t0, 3
   sw zero, 0x18(s0)
+  nop
+  nop
+  nop
   sw t0, 4(s5)
   li s7, 3
   mret

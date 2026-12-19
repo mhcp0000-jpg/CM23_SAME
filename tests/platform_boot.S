@@ -141,6 +141,10 @@ external:
   lw t5, 0(t4)
   expect t5, 1
   sw zero, 8(s0)
+  # The level source must propagate through the two-flop IRQ synchronizer.
+  nop
+  nop
+  nop
   sw t5, 0(t4)
   li s1, 0
   mret
@@ -151,3 +155,4 @@ routine:
   .4byte 0x02a00513
   .4byte 0x00008067
   .2byte 1
+  .balign 4

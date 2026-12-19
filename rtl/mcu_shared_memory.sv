@@ -3,7 +3,10 @@ module mcu_shared_memory #(
   parameter logic [31:0] RAM_BASE = 32'h8000_0000,
   parameter integer ROM_BYTES = 4096,
   parameter integer RAM_BYTES = 65536,
-  parameter ROM_INIT = ""
+  parameter ROM_INIT = "",
+  parameter bit FETCH_BUFFER = 1'b1,
+  parameter bit PREFETCH = 1'b1,
+  parameter bit WIDE_FETCH = 1'b1
 ) (
   input logic clk_i, rst_ni,
   input logic if_valid_i,
@@ -20,14 +23,21 @@ module mcu_shared_memory #(
   localparam integer BANK_WORDS = RAM_BYTES / 16;
   localparam integer BANK_AW = $clog2(BANK_WORDS);
   localparam integer ROM_AW = $clog2(ROM_BYTES);
-  typedef enum logic [1:0] {IDLE, FETCH_FIRST, FETCH_SECOND, DATA_READ} read_kind;
+  typedef enum logic [1:0] {IDLE, FETCH_READ, DATA_READ} read_kind;
   read_kind response_q;
   logic [31:0] rom [0:ROM_BYTES/4-1];
   wire [31:0] bank_data [0:3];
-  logic [31:0] bus_addr, rom_data_q, read_data, fetch_tag_q, half_tag_q;
-  logic [15:0] first_half_q;
+  logic [31:0] bus_addr, selected_addr, rom_data_q, rom_upper_q, read_data, read_upper;
+  logic [29:0] fetch_word_q, first_word, second_word;
   logic [1:0] bank, bank_q;
-  logic response_rom_q, half_valid_q, first_hit, second_hit, need_second;
+  logic response_rom_q, first_hit, second_hit, need_second, fetch_response;
+  logic [1:0] buffer_valid_q;
+  logic [29:0] buffer_word_q [0:1];
+  logic [31:0] buffer_data_q [0:1];
+  logic [31:0] first_data, second_data;
+  logic prefetch_next;
+  logic write_overlaps_fetch;
+  logic [1:0] write_overlaps_buffer;
   logic lo_mapped, hi_mapped, d_rom, d_ram, take_data, take_fetch;
   logic bus_rom, bus_ram, read_request, write_request;
   logic [31:0] fetch_upper;
@@ -42,68 +52,157 @@ module mcu_shared_memory #(
     if (ROM_INIT != "") $readmemh(ROM_INIT, rom);
   end
 
+  function automatic logic in_rom(input logic [31:0] addr);
+    return (addr & ~(32'(ROM_BYTES)-1)) == ROM_BASE;
+  endfunction
+  function automatic logic in_ram(input logic [31:0] addr);
+    return (addr & ~(32'(RAM_BYTES)-1)) == RAM_BASE;
+  endfunction
   function automatic logic mapped(input logic [31:0] addr);
-    return addr - ROM_BASE < ROM_BYTES || addr - RAM_BASE < RAM_BYTES;
+    return in_rom(addr) || in_ram(addr);
   endfunction
 
   assign fetch_upper = if_addr_i + 2;
   assign lo_mapped = mapped(if_addr_i);
   assign hi_mapped = mapped(fetch_upper);
-  assign first_hit = response_q == FETCH_FIRST && fetch_tag_q == if_addr_i;
-  assign second_hit = response_q == FETCH_SECOND && fetch_tag_q == if_addr_i;
-  assign need_second = if_addr_i[1] && hi_mapped &&
-                       ((first_hit && read_data[17:16] == 2'b11) ||
-                        (half_valid_q && half_tag_q == if_addr_i));
+  assign first_word = if_addr_i[31:2];
+  assign second_word = first_word + 30'd1;
+  assign fetch_response = response_q == FETCH_READ;
+  always_comb begin
+    first_hit = 0;
+    second_hit = 0;
+    first_data = 0;
+    second_data = 0;
+    for (int index = 1; index >= 0; index--) begin
+      if (buffer_valid_q[index] && buffer_word_q[index] == first_word) begin
+        first_hit = 1;
+        first_data = buffer_data_q[index];
+      end
+      if (buffer_valid_q[index] && buffer_word_q[index] == second_word) begin
+        second_hit = 1;
+        second_data = buffer_data_q[index];
+      end
+    end
+    if (fetch_response && fetch_word_q == first_word) begin
+      first_hit = 1;
+      first_data = read_data;
+    end
+    if (fetch_response && fetch_word_q == second_word) begin
+      second_hit = 1;
+      second_data = read_data;
+    end
+    if (WIDE_FETCH && fetch_response && fetch_word_q + 30'd1 == first_word) begin
+      first_hit = 1;
+      first_data = read_upper;
+    end
+    if (WIDE_FETCH && fetch_response && fetch_word_q + 30'd1 == second_word) begin
+      second_hit = 1;
+      second_data = read_upper;
+    end
+  end
+  assign need_second = first_hit && if_addr_i[1] && hi_mapped && first_data[17:16] == 2'b11;
   assign if_fault_o = {!hi_mapped, !lo_mapped};
-  assign if_ready_o = !lo_mapped || (!write_request &&
-                      (second_hit || (first_hit && !need_second)));
-  assign if_data_o = second_hit ? {read_data[15:0], first_half_q} :
-                     if_addr_i[1] ? {16'b0, read_data[31:16]} : read_data;
+  assign if_ready_o = !lo_mapped || (!write_overlaps_fetch && first_hit &&
+                      (!need_second || second_hit));
+  assign if_data_o = if_addr_i[1] ? {second_data[15:0], first_data[31:16]} : first_data;
 
-  assign d_rom = d_addr_i - ROM_BASE < ROM_BYTES;
-  assign d_ram = d_addr_i - RAM_BASE < RAM_BYTES;
+  assign d_rom = in_rom(d_addr_i);
+  assign d_ram = in_ram(d_addr_i);
   assign d_fault_o = (!d_rom && !d_ram) || (d_write_i && !d_ram);
   assign d_ready_o = d_fault_o || d_write_i || response_q == DATA_READ;
   assign d_rdata_o = read_data;
   assign take_data = rst_ni && d_valid_i && !d_fault_o && response_q != DATA_READ;
-  assign take_fetch = rst_ni && if_valid_i && lo_mapped && !if_ready_o && !take_data && !mmio_busy_i;
-  assign bus_addr = take_data ? d_addr_i : need_second ? fetch_upper : if_addr_i;
-  assign bus_rom = bus_addr - ROM_BASE < ROM_BYTES;
-  assign bus_ram = bus_addr - RAM_BASE < RAM_BYTES;
-  assign bank = bus_addr[BANK_AW+3:BANK_AW+2];
+  // While the current instruction is consumed, start the following word on
+  // an otherwise idle bus. Speculative reads are confined to side-effect-free
+  // ROM/SRAM, and the core checks PMP again when it consumes that instruction.
+  assign prefetch_next = FETCH_BUFFER && PREFETCH && if_valid_i && if_ready_o &&
+                         lo_mapped && mapped({second_word, 2'b0}) && !second_hit;
+  assign take_fetch = rst_ni && if_valid_i && lo_mapped &&
+                      (!if_ready_o || prefetch_next) && !take_data && !mmio_busy_i;
+  assign selected_addr = (prefetch_next || need_second) ? {second_word, 2'b0} : {first_word, 2'b0};
+  assign bus_addr = take_data ? d_addr_i : WIDE_FETCH ? {selected_addr[31:3], 3'b0} : selected_addr;
+  assign bus_rom = in_rom(bus_addr);
+  assign bus_ram = in_ram(bus_addr);
+  assign bank = WIDE_FETCH ? bus_addr[3:2] : bus_addr[BANK_AW+3:BANK_AW+2];
   assign read_request = take_fetch || (take_data && !d_write_i);
   assign write_request = take_data && d_write_i;
   assign read_data = response_rom_q ? rom_data_q : bank_data[bank_q];
+  assign read_upper = response_rom_q ? rom_upper_q : bank_data[bank_q ^ 2'b01];
+  assign write_overlaps_fetch = write_request &&
+      (d_addr_i[31:2] == if_addr_i[31:2] || d_addr_i[31:2] == fetch_upper[31:2]);
+  for (genvar entry = 0; entry < 2; entry++) begin
+    assign write_overlaps_buffer[entry] = write_request && d_addr_i[31:2] == buffer_word_q[entry];
+  end
 
   for (genvar b = 0; b < 4; b++) begin : g_bank
     localparam logic [1:0] BANK_ID = b;
     mcu_sram_1rw #(.WORDS(BANK_WORDS)) u_sram (
-      .clk_i, .en_i(bus_ram && bank == BANK_ID && (read_request || write_request)),
-      .write_i(write_request), .addr_i(bus_addr[BANK_AW+1:2]),
+      .clk_i, .en_i(bus_ram && (bank == BANK_ID ||
+                               (WIDE_FETCH && take_fetch && (bank ^ 2'b01) == BANK_ID)) &&
+                   (read_request || write_request)),
+      .write_i(write_request),
+      .addr_i(WIDE_FETCH ? bus_addr[BANK_AW+3:4] : bus_addr[BANK_AW+1:2]),
       .wdata_i(d_wdata_i), .wstrb_i(d_strb_i), .rdata_o(bank_data[BANK_ID])
     );
   end
 
   always_ff @(posedge clk_i) begin
-    if (read_request && bus_rom) rom_data_q <= rom[bus_addr[ROM_AW-1:2]];
+    if (read_request && bus_rom) begin
+      rom_data_q <= rom[bus_addr[ROM_AW-1:2]];
+      if (WIDE_FETCH && take_fetch) rom_upper_q <= rom[bus_addr[ROM_AW-1:2] + 1'b1];
+    end
     if (!rst_ni) begin
       response_q <= IDLE;
-      half_valid_q <= 0;
+      buffer_valid_q <= 0;
     end else begin
       response_q <= IDLE;
       if (read_request) begin
-        response_q <= take_data ? DATA_READ : need_second ? FETCH_SECOND : FETCH_FIRST;
+        response_q <= take_data ? DATA_READ : FETCH_READ;
         response_rom_q <= bus_rom;
         bank_q <= bank;
-        if (take_fetch) fetch_tag_q <= if_addr_i;
+        if (take_fetch) fetch_word_q <= bus_addr[31:2];
       end
-      if (write_request || half_tag_q != if_addr_i || (if_valid_i && if_ready_o))
-        half_valid_q <= 0;
-      if (!write_request && if_valid_i && first_hit && need_second) begin
-        first_half_q <= read_data[31:16];
-        half_tag_q <= if_addr_i;
-        half_valid_q <= 1;
+      // Two recent aligned fetch words permit a compressed instruction and a
+      // boundary-crossing 32-bit instruction to share the same memory read.
+      buffer_valid_q <= buffer_valid_q & ~write_overlaps_buffer;
+      if (!FETCH_BUFFER && if_valid_i && if_ready_o) buffer_valid_q <= 0;
+      else if (WIDE_FETCH && fetch_response) begin
+        buffer_valid_q[0] <= !(write_request && d_addr_i[31:2] == fetch_word_q);
+        buffer_word_q[0] <= fetch_word_q;
+        buffer_data_q[0] <= read_data;
+        buffer_valid_q[1] <= !(write_request && d_addr_i[31:2] == fetch_word_q + 30'd1);
+        buffer_word_q[1] <= fetch_word_q + 30'd1;
+        buffer_data_q[1] <= read_upper;
+      end else if (fetch_response && !(write_request && d_addr_i[31:2] == fetch_word_q)) begin
+        if (!buffer_valid_q[0] || buffer_word_q[0] != fetch_word_q) begin
+          buffer_valid_q[1] <= buffer_valid_q[0] && !write_overlaps_buffer[0];
+          buffer_word_q[1] <= buffer_word_q[0];
+          buffer_data_q[1] <= buffer_data_q[0];
+        end
+        buffer_valid_q[0] <= 1;
+        buffer_word_q[0] <= fetch_word_q;
+        buffer_data_q[0] <= read_data;
       end
     end
   end
+`ifdef FORMAL
+  logic formal_past_valid = 0;
+  always @(posedge clk_i) begin
+    formal_past_valid <= 1;
+    if (!formal_past_valid) assume (!rst_ni);
+    if (rst_ni) begin
+      assert (!(take_fetch && (take_data || mmio_busy_i)));
+      assert (!(read_request && write_request));
+      assert (!write_request || (bus_ram && d_ready_o && !d_fault_o));
+      assert (!take_fetch || (bus_ram || bus_rom));
+      assert (!if_valid_i || !if_ready_o || !lo_mapped || first_hit);
+      assert (!if_valid_i || !if_ready_o || !need_second || second_hit);
+      if (formal_past_valid && $past(rst_ni)) begin
+        assert ((response_q == DATA_READ) == $past(take_data && !d_write_i));
+        assert ((response_q == FETCH_READ) == $past(take_fetch));
+        if (response_q == FETCH_READ) assert (fetch_word_q == $past(bus_addr[31:2]));
+      end
+    end
+  end
+`endif
 endmodule

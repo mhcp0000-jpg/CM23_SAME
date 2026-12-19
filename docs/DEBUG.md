@@ -22,9 +22,9 @@ flowchart LR
 
 ## 디버거 지원 범위
 
-검증 기준은 [Minimal RISC-V Debug Specification 0.13.2](https://riscv.org/wp-content/uploads/2024/12/riscv-debug-release.pdf#page=17)입니다. 현재 범위는 단일 hart의 halt/resume, single-step, GPR·DPC·DCSR abstract 접근, EBREAK 진입, `ndmreset` 및 8/16/32-bit SRAM SBA 접근입니다. 디버거가 `haltreq`를 유지하며 `ndmreset`을 해제하면 첫 명령 실행 전에 정지합니다. 리셋 이력은 `dmstatus`에서 읽고 `ackhavereset`으로 해제합니다. SRAM 대기 중 halt 요청은 진행 중인 명령이나 응답을 완료한 뒤 후속 실행을 차단합니다.
+검증 기준은 [Minimal RISC-V Debug Specification 0.13.2](https://riscv.org/wp-content/uploads/2024/12/riscv-debug-release.pdf#page=17)입니다. 현재 범위는 단일 hart의 halt/resume, single-step, GPR·DPC·DCSR abstract 접근, EBREAK 진입, `ndmreset` 및 8/16/32-bit SRAM SBA 접근입니다. 2단계 코어는 machine CSR·PMP abstract 접근과 주소 trigger를 추가 지원합니다. 디버거가 `haltreq`를 유지하며 `ndmreset`을 해제하면 첫 명령 실행 전에 정지합니다. 리셋 이력은 `dmstatus`에서 읽고 `ackhavereset`으로 해제합니다. SRAM 대기 중 halt 요청은 진행 중인 명령이나 응답을 완료한 뒤 후속 실행을 차단합니다.
 
-EBREAK 소프트웨어 중단점은 실행 코드가 쓰기 가능한 메모리에 있고 DCSR의 해당 권한별 ebreak 설정이 켜져 있어야 합니다. Program Buffer, 하드웨어 주소 breakpoint/watchpoint 및 별도의 외부 리셋 원인까지 포함하는 선택적 `resethaltreq` 래치는 후속 항목입니다. 32개 trace 엔트리는 SoC의 커스텀 DMI 레지스터입니다.
+EBREAK 소프트웨어 중단점은 실행 코드가 쓰기 가능한 메모리에 있고 DCSR의 해당 권한별 ebreak 설정이 켜져 있어야 합니다. 하드웨어 주소 trigger는 `tselect=0`, `tdata1`(type=2), `tdata2`(정확한 주소), `tinfo`를 제공합니다. M/U-mode에서 execute/read/write 중 선택하고, 일치 명령이 실행되기 전에 debug cause 2로 정지합니다. `dmode`와 PMP 영역 lock을 보존합니다. Abstract CSR은 GPR 접근과 별도로 `mstatus`, `misa`, `mie`, `mtvec`, `mscratch`, `mepc`, `mcause`, `mtval`, `mip`, 지원하는 카운터와 PMP CSR을 읽거나 지원되는 필드를 기록할 수 있습니다. Program Buffer, 추가 trigger, 선택적 `resethaltreq` 래치는 구현 범위 밖입니다. 32개 trace 엔트리는 SoC의 커스텀 DMI 레지스터입니다.
 
 ## TRACE32 연결
 
@@ -50,6 +50,9 @@ build/debug-3/Vdebug_tb
 verilator --binary --timing --top-module debug_tb -DREMOTE_BITBANG --Mdir build/debug-openocd -f rtl/files.f sim/debug_tb.sv
 python sim/openocd_smoke.py build/debug-openocd/Vdebug_tb
 python sim/openocd_smoke.py build/debug-openocd/Vdebug_tb --gdb riscv-none-elf-gdb
+verilator --binary --timing --top-module asic_debug_remote_tb --Mdir build/asic-debug -f rtl/files.f sim/asic_debug_remote_tb.sv
+python sim/openocd_smoke.py build/asic-debug/Vasic_debug_remote_tb --asic
+python sim/openocd_smoke.py build/asic-debug/Vasic_debug_remote_tb --asic --gdb riscv-none-elf-gdb
 ```
 
 Windows에서는 실행 파일명에 .exe를 사용합니다.

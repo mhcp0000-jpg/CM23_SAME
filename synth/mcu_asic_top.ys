@@ -1,4 +1,4 @@
-read_slang --top mcu_asic_top -D MCU_ASIC_SRAM -G ROM_INIT="build/platform/boot.hex" -f rtl/files.f
+read_slang --top mcu_asic_top -D MCU_ASIC_SRAM -G DEBUG=1 -G ROM_INIT="build/platform/boot.hex" -f rtl/files.f
 hierarchy -check -top mcu_asic_top
 synth -top mcu_asic_top -flatten
 check -assert

@@ -1,0 +1,9 @@
+read_slang --top mcu_core -D FORMAL -G DEBUG=1 -G REDIRECT_FETCH=1 -G EARLY_DECODE=1 -f rtl/files.f
+prep -top mcu_core -flatten
+memory_map
+opt_clean
+async2sync
+chformal -lower
+cutpoint w:product
+opt_clean
+sat -seq 8 -timeout 300 -set-assumes -prove-asserts -verify

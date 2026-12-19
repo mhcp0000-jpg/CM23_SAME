@@ -57,6 +57,7 @@ def main():
     parser.add_argument("--openocd", default="openocd")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--gdb", help="also test this GDB executable over the OpenOCD server")
+    parser.add_argument("--asic", action="store_true", help="exercise the real 64 KiB shared-bus ASIC top")
     args = parser.parse_args()
 
     with socket.socket() as listener, subprocess.Popen(
@@ -82,7 +83,8 @@ def main():
             "mcu.cpu riscv set_mem_access sysbus",
             "init", "halt",
             "reset halt",
-            "if {[get_reg pc] ne {pc 0x80000000}} {error {reset halt PC mismatch}}",
+            "if {[get_reg pc] ne {pc " + ("0x00010000" if args.asic else "0x80000000") + "}} {error {reset halt PC mismatch}}",
+            *(("mww 0x80000000 0x800000b7", "mww 0x80000014 0x0000006f") if args.asic else ()),
             "reg pc 0x80000000",
             "step",
             "if {[get_reg pc] ne {pc 0x80000004}} {error {single-step PC mismatch}}",
@@ -93,6 +95,9 @@ def main():
             "resume", "wait_halt 1000",
             "if {[get_reg pc] ne {pc 0x80000014}} {error {breakpoint PC mismatch}}",
             "rbp 0x80000014",
+            *(("bp 0x80000014 4 hw", "reg pc 0x80000014", "resume", "wait_halt 1000",
+               "if {[get_reg pc] ne {pc 0x80000014}} {error {hardware breakpoint PC mismatch}}",
+               "rbp 0x80000014") if args.asic else ()),
             "resume", "halt",
             "echo OPENOCD_DEBUG_PASS",
         ]

@@ -1,4 +1,4 @@
-module pmp_vectors_tb;
+module pmp_vectors_tb #(parameter bit NATURAL_WORD_ACCESS = 0);
   logic [63:0] cfg;
   logic [239:0] bounds;
   logic [31:0] address;
@@ -6,7 +6,7 @@ module pmp_vectors_tb;
   logic machine, expected, allow;
   string vectors;
   integer file_id, count = 0;
-  mcu_pmp #(.CHECK_PORTS(1)) dut (
+  mcu_pmp #(.CHECK_PORTS(1), .NATURAL_WORD_ACCESS(NATURAL_WORD_ACCESS)) dut (
     .pmpcfg_i(cfg), .pmpaddr_i(bounds), .check_valid_i(1'b1),
     .check_address_i(address), .check_size_i(size), .check_access_i(access),
     .check_machine_i(machine), .allow_o(allow), .matched_o(), .fault_address_o()

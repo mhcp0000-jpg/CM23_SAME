@@ -1,0 +1,14 @@
+read_slang --top pmp_aligned_equivalence -f rtl/files.f formal/pmp_aligned_equivalence.sv
+prep -top pmp_aligned_equivalence -flatten
+chformal -lower
+sat -timeout 180 -set-assumes -prove-asserts -verify
+design -reset
+read_slang --top pmp_aligned_equivalence -G PMP_ENTRIES=8 -G PADDR_WIDTH=8 -f rtl/files.f formal/pmp_aligned_equivalence.sv
+prep -top pmp_aligned_equivalence -flatten
+chformal -lower
+sat -timeout 180 -set-assumes -prove-asserts -verify
+design -reset
+read_slang --top pmp_aligned_bounds formal/pmp_aligned_equivalence.sv
+prep -top pmp_aligned_bounds -flatten
+chformal -lower
+sat -timeout 180 -set-assumes -prove-asserts -verify

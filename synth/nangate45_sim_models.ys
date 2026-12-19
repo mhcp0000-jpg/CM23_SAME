@@ -1,0 +1,2 @@
+read_liberty -ignore_miss_func -ignore_miss_dir -ignore_miss_data_latch build/nangate45.lib
+write_verilog -noattr build/nangate45_sim_models.v

@@ -1,7 +1,9 @@
 module mcu_core #(
   parameter bit PIPELINED = 1'b0,
   parameter logic [31:0] RESET_PC = 32'h8000_0000,
-  parameter bit DEBUG = 1'b0
+  parameter bit DEBUG = 1'b0,
+  parameter bit REDIRECT_FETCH = 1'b0,
+  parameter bit EARLY_DECODE = 1'b0
 ) (
   input  logic clk_i, rst_ni,
   output logic if_valid_o,
@@ -38,6 +40,9 @@ module mcu_core #(
   logic valid_q, fetch_fault_q, second_fault_q, compressed_q, compressed_illegal;
   logic sleeping_q, transaction_q;
   logic halted_q, stepping_q, step_issued_q, debug_stop, debug_block, debug_break;
+  logic debug_trigger, trigger_hit_q;
+  logic [4:0] trigger_enable_q;
+  logic [31:0] trigger_addr_q, trigger_control;
   logic dcsr_step_q, dcsr_ebreakm_q, dcsr_ebreaku_q;
   logic [2:0] debug_cause_q;
   logic debug_gpr_write, gpr_write;
@@ -69,6 +74,7 @@ module mcu_core #(
   logic [11:0] csr;
   logic [31:0] csr_old, csr_new, csr_operand;
   logic csr_known, csr_write, csr_do_write;
+  logic debug_csr_write, csr_commit;
   logic legal, reg_write, mem, store, divide, return_trap, sleep, fence_i;
   logic exception, interrupt_pending, interrupt_take, finish, take_trap;
   logic redirect_needed;
@@ -86,7 +92,7 @@ module mcu_core #(
   logic signed [65:0] product;
 
   rv_c_expander #(.XLEN(32)) u_compressed (
-    .compressed_i(PIPELINED ? if_data_i[15:0] : raw_q[15:0]),
+    .compressed_i((PIPELINED || EARLY_DECODE) ? if_data_i[15:0] : raw_q[15:0]),
     .instruction_o(expanded), .illegal_o(expand_error)
   );
   mcu_divider u_divider (
@@ -106,7 +112,7 @@ module mcu_core #(
   assign instruction_last_parcel = {1'b0, pc_q} + (compressed_q ? 33'd0 : 33'd2);
   assign instruction_pmp_ok = pmp_allow[1] && !instruction_last_parcel[32];
 
-  mcu_pmp u_pmp (
+  mcu_pmp #(.NATURAL_WORD_ACCESS(1'b1)) u_pmp (
     .pmpcfg_i(pmpcfg_q), .pmpaddr_i(pmpaddr_q), .check_valid_i(3'b111),
     .check_address_i({if_addr_o, instruction_last_parcel[31:0], address}),
     .check_size_i({3'd1, 3'd1, 1'b0, d_size_o}),
@@ -139,7 +145,7 @@ module mcu_core #(
       if (!rst_ni) begin
         pmpcfg_q[entry*8 +: 8] <= 0;
         pmpaddr_q[entry*30 +: 30] <= 0;
-      end else if (finish && csr_do_write && !cfg[7]) begin
+      end else if (csr_commit && !cfg[7]) begin
         if (pmpcfg_select && csr[0] == 1'(entry / 4))
           pmpcfg_q[entry*8 +: 8] <= {cfg_write[7], 2'b00, cfg_write[4:3], permissions};
         if (pmpaddr_select && csr[2:0] == 3'(entry) && !bound_locked)
@@ -148,14 +154,14 @@ module mcu_core #(
     end
   end
 
-  assign insn = PIPELINED ? insn_q : (compressed_q ? expanded : raw_q);
-  assign compressed_illegal = PIPELINED ? expand_error_q : expand_error;
+  assign insn = (PIPELINED || EARLY_DECODE) ? insn_q : (compressed_q ? expanded : raw_q);
+  assign compressed_illegal = (PIPELINED || EARLY_DECODE) ? expand_error_q : expand_error;
   assign rs1 = insn[19:15];
   assign rs2 = insn[24:20];
   assign rd = insn[11:7];
   assign funct3 = insn[14:12];
   assign funct7 = insn[31:25];
-  assign csr = insn[31:20];
+  assign csr = dbg_halted_o && dbg_reg_i[15:12] == 0 ? dbg_reg_i[11:0] : insn[31:20];
   assign fetched_insn = if_data_i[1:0] == 2'b11 ? if_data_i : expanded;
   // The arriving EX instruction follows either the current EX issuer or,
   // when EX is empty, the occupied WB slot. Register its dependency tags.
@@ -216,6 +222,10 @@ module mcu_core #(
       12'h342: csr_old = mcause_q;
       12'h343: csr_old = mtval_q;
       12'h344: csr_old = mip;
+      12'h7a0: begin csr_old = 0; csr_known = DEBUG; end
+      12'h7a1: begin csr_old = trigger_control; csr_known = DEBUG; end
+      12'h7a2: begin csr_old = trigger_addr_q; csr_known = DEBUG; end
+      12'h7a4: begin csr_old = 4; csr_known = DEBUG; end
       12'hb00: csr_old = cycle_q[31:0];
       12'hb02: csr_old = instret_q[31:0];
       12'hb80: csr_old = cycle_q[63:32];
@@ -233,12 +243,16 @@ module mcu_core #(
 
   assign csr_operand = funct3[2] ? {27'b0, rs1} : a;
   assign csr_write = funct3[1:0] == 2'b01 || rs1 != 0;
+  assign debug_csr_write = dbg_halted_o && dbg_reg_write_i && dbg_reg_i[15:12] == 0 &&
+                           csr_known && csr[11:10] != 3;
+  assign csr_commit = (finish && csr_do_write) || debug_csr_write;
   always_comb begin
     case (funct3[1:0])
       2'b10: csr_new = csr_old | csr_operand;
       2'b11: csr_new = csr_old & ~csr_operand;
       default: csr_new = csr_operand;
     endcase
+    if (debug_csr_write) csr_new = dbg_wdata_i;
   end
 
   always_comb begin
@@ -468,16 +482,25 @@ module mcu_core #(
   assign debug_break = valid_q && !step_issued_q && !fetch_fault_q && !second_fault_q &&
                        instruction_pmp_ok && !(compressed_q && compressed_illegal) &&
                        insn == 32'h0010_0073 && (machine_q ? dcsr_ebreakm_q : dcsr_ebreaku_q);
+  // One debugger-owned mcontrol trigger: exact address, before timing, action 1.
+  assign trigger_control = 32'h2800_0000 |
+                           (trigger_hit_q ? 32'h0010_0000 : 32'b0) |
+                           ((|trigger_enable_q[2:0]) ? 32'h0000_1000 : 32'b0) |
+                           {25'b0, trigger_enable_q[4], 2'b0, trigger_enable_q[3:0]};
+  assign debug_trigger = DEBUG && valid_q && !step_issued_q &&
+                         !fetch_fault_q && !second_fault_q && instruction_pmp_ok &&
+                         !(compressed_q && compressed_illegal) &&
+                         (machine_q ? trigger_enable_q[4] : trigger_enable_q[3]) &&
+                         ((trigger_enable_q[2] && pc_q == trigger_addr_q) ||
+                          (mem && legal && !misaligned && pmp_allow[0] && address == trigger_addr_q &&
+                           (store ? trigger_enable_q[1] : trigger_enable_q[0])));
   assign debug_stop = DEBUG && !halted_q && !transaction_q && !deferred_fault_q &&
-                      (dbg_halt_i || debug_break || step_issued_q);
+                      (dbg_halt_i || debug_trigger || debug_break || step_issued_q);
   assign debug_block = DEBUG && (halted_q || debug_stop);
   always_comb begin
     dbg_rdata_o = 0;
     if (dbg_halted_o) begin
       case (dbg_reg_i)
-        16'h0300: dbg_rdata_o = {14'b0, mprv_q, 4'b0, mpp, 3'b0, mpie_q, 3'b0, mie_enable_q, 3'b0};
-        16'h0301: dbg_rdata_o = 32'h4010_1104;
-        16'h07a4: dbg_rdata_o = 1; // No trigger types are implemented.
         16'h07b0: begin
           dbg_rdata_o[31:28] = 4;
           dbg_rdata_o[15] = dcsr_ebreakm_q;
@@ -489,6 +512,8 @@ module mcu_core #(
         16'h07b1: dbg_rdata_o = pc_q;
         default: if (dbg_reg_i > 16'h1000 && dbg_reg_i < 16'h1020)
           dbg_rdata_o = registers[dbg_reg_i[4:0]];
+        else if (dbg_reg_i[15:12] == 0 && csr_known)
+          dbg_rdata_o = csr_old;
       endcase
     end
   end
@@ -522,9 +547,9 @@ module mcu_core #(
   assign retire_wdata_o = PIPELINED ? (wb_rd_q == 0 ? 32'b0 : (wb_load_q ? wb_read : wb_value_q)) : x_value;
 
   // Fetch sequentially alongside execution. The fetch port is a stateless probe.
-  assign if_addr_o = valid_q ? sequential_pc : pc_q;
+  assign if_addr_o = valid_q ? (REDIRECT_FETCH ? next_pc : sequential_pc) : pc_q;
   assign fetch_probe = rst_ni && !debug_block && !sleeping_q && !take_trap &&
-                       (!valid_q || (finish && (PIPELINED ? !redirect_needed : next_pc == sequential_pc) && !sleep && !fence_i &&
+                       (!valid_q || (finish && (REDIRECT_FETCH || (PIPELINED ? !redirect_needed : next_pc == sequential_pc)) && !sleep && !fence_i &&
                         !return_trap && !(csr_do_write && (pmpcfg_select || pmpaddr_select))));
   assign if_valid_o = fetch_probe && pmp_allow[2];
 
@@ -538,6 +563,9 @@ module mcu_core #(
       dcsr_ebreakm_q <= 0;
       dcsr_ebreaku_q <= 0;
       debug_cause_q <= 0;
+      trigger_hit_q <= 0;
+      trigger_enable_q <= 0;
+      trigger_addr_q <= 0;
       valid_q <= 0;
       sleeping_q <= 0;
       transaction_q <= 0;
@@ -581,7 +609,8 @@ module mcu_core #(
           sleeping_q <= 0;
           stepping_q <= 0;
           step_issued_q <= 0;
-          debug_cause_q <= debug_break ? 3'd1 : (dbg_halt_i ? 3'd3 : 3'd4);
+          debug_cause_q <= debug_trigger ? 3'd2 : (debug_break ? 3'd1 : (dbg_halt_i ? 3'd3 : 3'd4));
+          if (debug_trigger) trigger_hit_q <= 1;
         end
         if (halted_q && dbg_resume_i) begin
           halted_q <= 0;
@@ -590,12 +619,17 @@ module mcu_core #(
         if (stepping_q && (finish || take_trap)) step_issued_q <= 1;
         if (halted_q && dbg_reg_write_i) begin
           case (dbg_reg_i)
-            16'h0300: begin
-              mie_enable_q <= dbg_wdata_i[3];
-              mpie_q <= dbg_wdata_i[7];
-              mpp_machine_q <= dbg_wdata_i[12:11] == 2'b11;
-              mprv_q <= dbg_wdata_i[17];
+            16'h07a1: begin
+              trigger_hit_q <= dbg_wdata_i[20];
+              // Unsupported match, timing, size and action encodings disable
+              // the trigger rather than silently matching another address.
+              if (dbg_wdata_i[31:27] == 5'b00101 &&
+                  dbg_wdata_i[19:7] == 13'h020)
+                trigger_enable_q <= {dbg_wdata_i[6], dbg_wdata_i[3:0]};
+              else
+                trigger_enable_q <= 0;
             end
+            16'h07a2: trigger_addr_q <= dbg_wdata_i;
             16'h07b0: begin
               dcsr_step_q <= dbg_wdata_i[2];
               dcsr_ebreaku_q <= dbg_wdata_i[12];
@@ -653,7 +687,8 @@ module mcu_core #(
             mie_enable_q <= mpie_q;
             mpie_q <= 1;
           end
-          if (csr_do_write) begin
+        end
+        if (csr_commit) begin
             case (csr)
               12'h300: begin
                 mie_enable_q <= csr_new[3];
@@ -674,7 +709,6 @@ module mcu_core #(
               12'hb82: instret_q <= {csr_new, instret_q[31:0]};
               default: ;
             endcase
-          end
         end
         if (pmp_blocked_fetch) begin
           valid_q <= 1;
