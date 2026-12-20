@@ -1,0 +1,6 @@
+read_slang --top shared_memory_data -D FORMAL -f rtl/files.f formal/shared_memory_data.sv
+prep -top shared_memory_data -flatten
+async2sync
+chformal -lower
+dffunmap
+write_smt2 -wires build/verify2-memory.smt2

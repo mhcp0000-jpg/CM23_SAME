@@ -1,0 +1,4 @@
+read_slang --top pmp_threeport_equivalence -f rtl/files.f formal/pmp_threeport_equivalence.sv
+prep -top pmp_threeport_equivalence -flatten
+chformal -lower
+write_smt2 -wires build/verify2-pmp-threeport.smt2

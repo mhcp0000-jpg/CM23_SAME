@@ -1,0 +1,4 @@
+read_slang --top pmp_aligned_equivalence -G PMP_ENTRIES=8 -G PADDR_WIDTH=32 -f rtl/files.f formal/pmp_aligned_equivalence.sv
+prep -top pmp_aligned_equivalence -flatten
+chformal -lower
+write_smt2 -wires build/verify2-pmp.smt2

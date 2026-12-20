@@ -1,0 +1,8 @@
+read_slang --top mcu_core -D FORMAL -G DEBUG=1 -G REDIRECT_FETCH=1 -G EARLY_DECODE=1 -G EARLY_CONTROL=1 -G LATCH_OPERANDS=1 -f rtl/files.f
+prep -top mcu_core -flatten
+async2sync
+chformal -lower
+cutpoint w:product
+opt_clean
+dffunmap
+write_smt2 -wires build/verify2-core.smt2

@@ -108,24 +108,57 @@ module platform_tb;
     select_ir(31);
     scan(2, 41'd1, tap_data);
     if (tap_data[1:0] !== 2'b10) $fatal(1, "ASIC JTAG bypass %h", tap_data);
+    // Exercise capture-to-exit without shifting for both TAP paths.
+    tick(1); tick(0); tick(1); tick(1); tick(0);
+    tick(1); tick(1); tick(0); tick(1); tick(1); tick(0);
+    scan(32, 0, tap_data);
+    if (tap_data[31:0] != 1) $fatal(1, "ASIC capture-to-exit IDCODE %h", tap_data);
     select_ir(17);
     // Stop the system clock during a mailbox request to force DTM busy.
     clock_running = 0;
     scan(41, {7'h11, 32'b0, 2'b01}, tap_data);
-    scan(41, 0, tap_data);
+    scan(41, {7'h10, 32'h1, 2'b10}, tap_data);
     if (tap_data[1:0] != 3) $fatal(1, "ASIC DMI busy response %h", tap_data);
     select_ir(16);
     scan(32, 0, tap_data);
     if (tap_data[11:10] != 3) $fatal(1, "ASIC DTM sticky busy %h", tap_data);
+    // Hard reset discards the response but must not overwrite a pending
+    // mailbox or permit the second request to enable the Debug Module.
+    scan(32, 41'h0000_20000, tap_data);
     clock_running = 1;
     scan(32, 41'h0000_10000, tap_data);
     select_ir(17);
+    scan(41, 0, tap_data);
+    if (tap_data !== 0) $fatal(1, "ASIC DTM hard reset retained a response %h", tap_data);
     rd(7'h10, value);
     if (value[0] != 0) $fatal(1, "ASIC DMI busy recovery %h", value);
+    // A completed mailbox still has sticky busy until the debugger clears
+    // DTMCS. A second write must be ignored even after busy itself releases.
+    clock_running = 0;
+    scan(41, {7'h11, 32'b0, 2'b01}, tap_data);
+    scan(41, 0, tap_data);
+    if (tap_data[1:0] != 3) $fatal(1, "ASIC second DMI busy %h", tap_data);
+    clock_running = 1;
+    repeat (6) tick(0);
+    scan(41, {7'h10, 32'h1, 2'b10}, tap_data);
+    if (tap_data[1:0] != 3) $fatal(1, "ASIC sticky DMI busy lost %h", tap_data);
+    select_ir(16);
+    scan(32, 41'h0000_10000, tap_data);
+    select_ir(17);
+    rd(7'h10, value);
+    if (value[0] != 0) $fatal(1, "ASIC sticky busy accepted a new request %h", value);
     $display("PASS ASIC TAP pause IR/DR, bypass and asynchronous DMI busy recovery");
 `endif
     select_ir(17);
     wr(7'h10, 1);
+`ifdef ASIC_PLATFORM_TEST
+    // Register access is rejected while the hart runs; clearing cmderr
+    // permits the same operation once the hart halts.
+    wr(7'h17, 32'h0022_1005);
+    rd(7'h16, value);
+    if (value[10:8] != 4) $fatal(1, "ASIC running register access %h", value);
+    wr(7'h16, 32'h0000_0700);
+`endif
     wr(7'h10, 32'h8000_0001);
     rd(7'h11, value);
     if (value[9:8] !== 3) $fatal(1, "JTAG failed to halt the platform");
@@ -171,6 +204,35 @@ module platform_tb;
     wr(7'h10, 32'h4000_0001);
     expect_reg(16'h1006, 7);
     expect_reg(16'h07b1, 32'h8000_020c);
+    // U-mode address trigger and EBREAK must enter debug before execution.
+    write_word(32'h8000_0210, 32'h0010_0073);
+    write_reg(16'h03b1, 32'h3fff_ffff);
+    write_reg(16'h03a0, 32'h0000_1f00);
+    write_reg(16'h07b1, 32'h8000_020c);
+    write_reg(16'h07b2, 0); // unsupported abstract CSR must be handled separately
+    rd(7'h16, value);
+    if (value[10:8] != 3) $fatal(1, "ASIC unsupported debug CSR %h", value);
+    wr(7'h16, 32'h0000_0700);
+    write_reg(16'h07a2, 32'h8000_020c);
+    write_reg(16'h07a1, 32'h2800_100c);
+    write_reg(16'h07b0, 0);
+    wr(7'h10, 32'h4000_0001);
+    expect_reg(16'h07b1, 32'h8000_020c);
+    wr(7'h17, 32'h0022_07b0);
+    rd(7'h04, value);
+    if (value[1:0] != 0 || value[8:6] != 2) $fatal(1, "ASIC U-mode trigger cause %h", value);
+    write_reg(16'h07a1, 0);
+    write_reg(16'h07b1, 32'h8000_0210);
+    write_reg(16'h07b0, 32'h0000_1000);
+    wr(7'h10, 32'h4000_0001);
+    expect_reg(16'h07b1, 32'h8000_0210);
+    wr(7'h17, 32'h0022_07b0);
+    rd(7'h04, value);
+    if (value[1:0] != 0 || value[8:6] != 1) $fatal(1, "ASIC U-mode EBREAK cause %h", value);
+    write_reg(16'h07b0, 3);
+    write_reg(16'h07b1, 32'h8000_020c);
+    write_reg(16'h03a0, 0);
+    $display("PASS ASIC U-mode trigger/EBREAK and running abstract rejection");
     write_reg(16'h0340, 32'h7654_3210);
     expect_reg(16'h0340, 32'h7654_3210);
     write_reg(16'h0304, 32'hffff_ffff);
@@ -200,6 +262,10 @@ module platform_tb;
     wr(7'h70, 2);
     rd(7'h70, value);
     if (value[16:11] != 0) $fatal(1, "ASIC trace clear %h", value);
+    wr(7'h70, 1);
+    rd(7'h70, value);
+    if (!value[0]) $fatal(1, "ASIC trace enable-only %h", value);
+    wr(7'h70, 0);
 
     wr(7'h38, 32'h0014_0000);
     write_word(32'h8000_02c0, 32'h1122_3344);
@@ -225,6 +291,20 @@ module platform_tb;
     if (value[14:12] != 2) $fatal(1, "ASIC SBA address error %h", value);
     wr(7'h38, 32'h0014_7000);
     expect_word(32'h8000_02c0, 32'h1122_3344);
+    write_word(32'h8000_02c4, 32'h5566_7788);
+    write_word(32'h8000_02c8, 32'h99aa_bbcc);
+    wr(7'h38, 32'h0015_8000); // read-on-address, word, autoincrement, read-on-data
+    wr(7'h39, 32'h8000_02c0);
+    rd(7'h3c, value);
+    if (value !== 32'h1122_3344) $fatal(1, "ASIC SBA stream word 0 %h", value);
+    rd(7'h3c, value);
+    if (value !== 32'h5566_7788) $fatal(1, "ASIC SBA stream word 1 %h", value);
+    wr(7'h38, 32'h0004_0000);
+    rd(7'h3c, value);
+    if (value !== 32'h99aa_bbcc) $fatal(1, "ASIC SBA stream word 2 %h", value);
+    rd(7'h39, value);
+    if (value !== 32'h8000_02cc) $fatal(1, "ASIC SBA stream final address %h", value);
+    $display("PASS ASIC SBA read-on-data and autoincrement stream");
     wr(7'h17, 32'h0026_1000);
     rd(7'h16, value);
     if (value[10:8] != 2) $fatal(1, "ASIC abstract unsupported command %h", value);

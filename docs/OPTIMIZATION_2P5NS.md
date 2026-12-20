@@ -82,7 +82,7 @@ Booth 및 address split 후보는 시간·면적 균형이 열위여서 최종 �
 
 검증 분야별 통과율, formal bound, line/branch/toggle coverage, 고정된 가중 종합 점수는 [검증 종합 점수](VERIFICATION_SCORE.md)에 제공합니다. [검증 증거 JSON](evidence/optimization_2p5ns.json)은 후보별 성능 및 지연, 최종 구성 결과와 coverage의 미실행 source line을 포함합니다.
 
-최종 점수는 **92.99/100**입니다. Verilator source-point union 194개 샘플에서 line 298/310 (96.13%), branch 384/442 (86.88%), toggle 13,878/17,012 (81.58%)를 달성했습니다. ISA/ACT, 독립 참조/Sail, 메모리/PMP 무작위 시험, 시스템/디버그 시험은 정의된 평가 대상 모두 통과했습니다.
+2.5 ns 최적화 당시 점수는 **92.99/100**이었습니다. Verilator source-point union 194개 샘플에서 line 298/310 (96.13%), branch 384/442 (86.88%), toggle 13,878/17,012 (81.58%)를 달성했습니다. 동일 RTL을 대상으로 한 [추가 검증 결과](VERIFICATION_ENHANCED.md)는 기존에 종료되지 않았던 증명을 포함한 최신 점수를 제공합니다.
 
 16-line 메모리의 요청 제어는 12-cycle SAT, 임의의 SRAM word에 대한 데이터·byte write·fetch 정합성은 7-cycle SAT를 통과했습니다. 8-line 후보에서는 동일 데이터 속성을 10-cycle까지 증명했습니다. 16-line의 10-cycle 직접 증명과 PMP 8-entry 32-bit 전체 직접 등가 증명은 제한 시간 후 중단했으며 점수에 미완료로 표시합니다. 독립 PMP 240,000 vector와 16-line 메모리 300,000 Icarus cycle 및 100,000 Verilator cycle을 추가로 검사했습니다.
 

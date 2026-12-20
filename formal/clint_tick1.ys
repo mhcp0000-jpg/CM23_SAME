@@ -1,0 +1,6 @@
+read_slang --top mcu_clint -D FORMAL -G TICK_CYCLES=1 -f rtl/files.f
+prep -top mcu_clint -flatten
+async2sync
+chformal -lower
+sat -seq 12 -set-assumes -prove-asserts -verify
+sat -tempinduct -seq 2 -maxsteps 16 -timeout 90 -set-assumes -prove-asserts -verify

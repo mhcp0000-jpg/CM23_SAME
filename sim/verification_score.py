@@ -66,8 +66,8 @@ def markdown(score, manifest):
         lines.append(f"| `{module}` | " + " | ".join(cells) + " |")
     lines += ["", "## 산정 기준", "",
               "- 테스트 분야는 각 하위 검사의 통과율을 동일 비중으로 평균합니다. 대량의 vectors가 다른 검증을 압도하지 않도록 분야별 가중치를 고정했습니다.",
-              "- Code coverage는 동일한 RTL source point를 ASIC ISA/ACT, 실제 JTAG platform 및 SRAM/PMP/divider 단위 모델에서 합쳐 계산합니다. 인스턴스별 원본 통계와 미실행 줄 번호는 검증 증거 JSON에 별도로 보관합니다.",
-              "- 의도된 misaligned trap 정책과 상충하는 upstream XFAIL은 별도로 기록합니다. 형식 검증은 각 속성의 명시된 bound에 한정되며 종료되지 않은 증명은 미완료로 계산합니다.",
+              "- Code coverage는 동일한 RTL source point를 ASIC ISA/ACT, mixed instruction stream, 실제 JTAG platform 및 SRAM/PMP/divider/주변장치/DM 단위 모델에서 합쳐 계산합니다. 인스턴스별 원본 통계와 미실행 줄 번호는 검증 증거 JSON에 별도로 보관합니다.",
+              "- 의도된 misaligned trap 정책과 상충하는 upstream XFAIL은 별도로 기록합니다. Bounded 형식 검증에는 명시된 깊이가 적용되며 귀납 증명에는 명시된 초기 상태·프로토콜 가정이 적용됩니다. 종료되지 않은 증명은 미완료로 계산합니다.",
               "- 점수는 이 프로젝트의 검증 범위와 진행도를 비교하기 위한 지표입니다. 실제 silicon sign-off에는 별도의 물리 및 타이밍 검증이 필요합니다.", ""]
     return "\n".join(lines)
 

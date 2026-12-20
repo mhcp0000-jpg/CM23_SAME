@@ -1,5 +1,5 @@
 {
-  "total_points": 92.98785487406691,
+  "total_points": 97.78982018342603,
   "max_points": 100,
   "categories": [
     {
@@ -89,6 +89,24 @@
           "passed": 10016,
           "total": 10016,
           "status": "미완료"
+        },
+        {
+          "name": "Mixed dependency 64 operations",
+          "passed": 19200,
+          "total": 19200,
+          "status": "PASS"
+        },
+        {
+          "name": "Mixed dependency Sail streams",
+          "passed": 16,
+          "total": 16,
+          "status": "PASS"
+        },
+        {
+          "name": "Mixed dependency iverilog operations",
+          "passed": 4800,
+          "total": 4800,
+          "status": "PASS"
         }
       ]
     },
@@ -128,6 +146,42 @@
           "passed": 100000,
           "total": 100000,
           "status": "미완료"
+        },
+        {
+          "name": "PMP 3-port independent Verilator",
+          "passed": 300000,
+          "total": 300000,
+          "status": "PASS"
+        },
+        {
+          "name": "PMP 3-port independent Icarus",
+          "passed": 300000,
+          "total": 300000,
+          "status": "PASS"
+        },
+        {
+          "name": "64 KiB SRAM all-word readback Verilator",
+          "passed": 16384,
+          "total": 16384,
+          "status": "PASS"
+        },
+        {
+          "name": "64 KiB SRAM random cycles Verilator",
+          "passed": 100000,
+          "total": 100000,
+          "status": "PASS"
+        },
+        {
+          "name": "64 KiB SRAM all-word readback Icarus",
+          "passed": 16384,
+          "total": 16384,
+          "status": "PASS"
+        },
+        {
+          "name": "64 KiB SRAM random cycles Icarus",
+          "passed": 100000,
+          "total": 100000,
+          "status": "PASS"
         }
       ]
     },
@@ -257,6 +311,78 @@
           "passed": 1,
           "total": 1,
           "status": "미완료"
+        },
+        {
+          "name": "PLIC/CLINT reference Verilator",
+          "passed": 100000,
+          "total": 100000,
+          "status": "PASS"
+        },
+        {
+          "name": "PLIC/CLINT reference Icarus",
+          "passed": 100000,
+          "total": 100000,
+          "status": "PASS"
+        },
+        {
+          "name": "ASIC Verilator U-mode trigger/EBREAK and running abstract rejection",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "ASIC Verilator SBA read-on-data and autoincrement",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "ASIC Verilator TAP hard reset and busy recovery",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "ASIC Icarus U-mode trigger/EBREAK and running abstract rejection",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "ASIC Icarus SBA read-on-data and autoincrement",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "ASIC Icarus TAP hard reset and busy recovery",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "DM stall/fault/sticky error Verilator",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "DM stall/fault/sticky error Icarus",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "RTL OpenOCD mixed program signature",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "Nangate45 gate OpenOCD mixed program signature",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
         }
       ]
     },
@@ -264,11 +390,11 @@
       "category": "formal",
       "title": "Formal 속성",
       "weight": 15,
-      "ratio": 0.7142857142857143,
-      "points": 10.714285714285715,
+      "ratio": 1.0,
+      "points": 15.0,
       "checks": [
         {
-          "name": "Core control, counter and GPR operand bound 8",
+          "name": "Core control, counter and GPR operand bound 12 SMT",
           "passed": 1,
           "total": 1,
           "status": "PASS"
@@ -286,13 +412,13 @@
           "status": "PASS"
         },
         {
-          "name": "16-line shadow word data bound 10",
-          "passed": 0,
-          "total": 1,
-          "status": "INCONCLUSIVE"
+          "name": "16-line cache/physical data + byte-shadow inductive lemmas",
+          "passed": 2,
+          "total": 2,
+          "status": "PASS"
         },
         {
-          "name": "CLINT/PLIC bounded properties",
+          "name": "PLIC/CLINT tick4 BMC and induction",
           "passed": 2,
           "total": 2,
           "status": "PASS"
@@ -304,10 +430,22 @@
           "status": "PASS"
         },
         {
-          "name": "PMP direct full 8-entry 32-bit SAT",
-          "passed": 0,
+          "name": "PMP direct full 8-entry 32-bit SMT",
+          "passed": 1,
           "total": 1,
-          "status": "INCONCLUSIVE"
+          "status": "PASS"
+        },
+        {
+          "name": "PMP 3-port full 8-entry legal/invalid/disabled SMT",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "CLINT tick1 BMC and induction",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
         }
       ]
     },
@@ -315,27 +453,27 @@
       "category": "line",
       "title": "Code coverage (line)",
       "weight": 10,
-      "ratio": 0.9612903225806452,
-      "points": 9.612903225806452,
-      "hit": 298,
+      "ratio": 0.967741935483871,
+      "points": 9.67741935483871,
+      "hit": 300,
       "total": 310
     },
     {
       "category": "branch",
       "title": "Code coverage (branch)",
       "weight": 8,
-      "ratio": 0.8687782805429864,
-      "points": 6.950226244343892,
-      "hit": 384,
+      "ratio": 0.8959276018099548,
+      "points": 7.167420814479638,
+      "hit": 396,
       "total": 442
     },
     {
       "category": "toggle",
       "title": "Code coverage (toggle)",
       "weight": 7,
-      "ratio": 0.8157770985186927,
-      "points": 5.7104396896308485,
-      "hit": 13878,
+      "ratio": 0.8492828591582412,
+      "points": 5.9449800141076885,
+      "hit": 14448,
       "total": 17012
     }
   ]

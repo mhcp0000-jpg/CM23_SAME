@@ -1,0 +1,6 @@
+read_slang --top shared_memory_coherence -D FORMAL -f rtl/files.f formal/shared_memory_coherence.sv
+prep -top shared_memory_coherence -flatten
+async2sync
+chformal -lower
+dffunmap
+write_smt2 -wires build/verify2-memory-coherence.smt2

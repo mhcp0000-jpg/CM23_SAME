@@ -15,6 +15,7 @@ BUILD_ROOT = ROOT / "build"
 BASE = 0x80000000
 sys.path.insert(0, str(ROOT / "tests"))
 from oracle import generate
+from dependency_oracle import generate as generate_dependencies
 
 
 def command(args, *, timeout=240):
@@ -265,6 +266,9 @@ def main():
                         help="RAM capacity (ASIC defaults to 65536, other profiles to 262144)")
     parser.add_argument("--coverage", action="store_true", help="collect Verilator line and toggle coverage")
     parser.add_argument("--directed-only", action="store_true", help="stop after directed assembly tests")
+    parser.add_argument("--dependency-seeds", type=int, default=0, help="run this many mixed dependent RV32IMC streams")
+    parser.add_argument("--dependency-operations", type=int, default=1200)
+    parser.add_argument("--dependency-only", action="store_true", help="run only mixed dependency streams")
     parser.add_argument("--build-dir", type=Path, help="isolate model and run artifacts under a build directory")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--riscv-tests", type=Path)
@@ -298,6 +302,8 @@ def main():
         parser.error("--coremark-only requires --coremark")
     if args.sim_timeout < 1:
         parser.error("--sim-timeout must be positive")
+    if args.dependency_seeds < 0 or args.dependency_operations < 1 or (args.dependency_only and args.dependency_seeds == 0):
+        parser.error("dependency streams require positive operation and seed counts")
     if args.upstream_waitstates and not args.riscv_tests:
         parser.error("--upstream-waitstates requires --riscv-tests")
     if args.pipeline and args.gate_netlist:
@@ -366,6 +372,17 @@ def main():
                      "-o", args.binary_dir / "mcu.vvp", *files])
     if args.coremark_only:
         coremark(args)
+        return 0
+    for index in range(args.dependency_seeds):
+        name = f"dependency-{index:02d}"
+        generated = BUILD / f"{name}.S"
+        counts = generate_dependencies(generated, seed=0x5a1700+index, operations=args.dependency_operations)
+        elf = build_firmware(args, name, [generated.relative_to(ROOT)])
+        output = simulate(args, elf, tohost=host_symbol(args, elf), trace=bool(args.sail))
+        print(f"Dependency oracle {name} ({args.dependency_operations} operations) {json.dumps(counts)}", output, flush=True)
+        if args.sail:
+            compare_sail(args, elf)
+    if args.dependency_only:
         return 0
     directed = ("soc", "pmp") if args.soc else ("traps", "pmp")
     if args.pipeline and args.sram1:

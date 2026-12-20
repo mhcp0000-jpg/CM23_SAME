@@ -2,10 +2,12 @@ module shared_memory_random_tb #(
   parameter int FETCH_LINES = 16,
   parameter bit ROM_ADDR_REG = 1,
   parameter logic [31:0] SEED = 32'h23a5_1234,
-  parameter int RANDOM_CYCLES = 40000
+  parameter int RANDOM_CYCLES = 40000,
+  parameter int RAM_BYTES = 1024,
+  parameter bit FULL_READBACK = 0
 );
   localparam logic [31:0] RAM = 32'h8000_0000;
-  localparam int SIZE = 1024;
+  localparam int SIZE = RAM_BYTES;
   logic clk = 0, rst_n = 0;
   always #5 clk = !clk;
   logic if_valid = 0, if_ready, d_valid = 0, d_write = 0, d_ready, d_fault, mmio_busy = 0;
@@ -16,6 +18,7 @@ module shared_memory_random_tb #(
   logic [31:0] random_state = SEED;
   int fetches = 0, reads = 0, writes = 0, conflicts = 0;
   int cycles = 0;
+  int readback_words = 0;
   logic d_completed, fetch_completed;
   logic [15:0] low_half, high_half;
   int index_word;
@@ -49,12 +52,27 @@ module shared_memory_random_tb #(
       @(negedge clk);
     end
     d_valid = 0;
+    if (FULL_READBACK) begin
+      // Exercise every physical bank/row before mixed traffic, so an address
+      // alias or truncated row bit cannot be hidden by random access choices.
+      for (int i = 0; i < SIZE/4; i++) begin
+        d_valid = 1; d_write = 0; d_addr = RAM + 32'(4*i);
+        @(posedge clk);
+        while (!d_ready) @(posedge clk);
+        if (d_fault || d_rdata !== expected[i])
+          $fatal(1, "Full SRAM readback word=%0d actual=%h expected=%h", i, d_rdata, expected[i]);
+        readback_words++;
+        @(negedge clk);
+      end
+      d_valid = 0;
+    end
     for (cycles = 0; cycles < RANDOM_CYCLES; cycles++) begin
       random_state = rng(random_state);
       if (!d_valid || d_completed) begin
         d_valid = random_state[0];
         d_write = random_state[1];
-        d_addr = RAM + {22'b0, random_state[11:4], 2'b0};
+        d_addr = RAM + (SIZE == 1024 ? {22'b0, random_state[11:4], 2'b0} :
+                        (rng(random_state ^ 32'hb4c391a7) & 32'(SIZE-4)));
         d_wdata = rng(random_state);
         d_strb = random_state[15:12];
       end
@@ -63,7 +81,8 @@ module shared_memory_random_tb #(
       if (!if_valid || fetch_completed || random_state[19:17] == 0) begin
         if_valid = random_state[20];
         if (random_state[22:21] == 0 || !fetch_completed)
-          if_addr = RAM + {22'b0, random_state[30:22], 1'b0};
+          if_addr = RAM + (SIZE == 1024 ? {22'b0, random_state[30:22], 1'b0} :
+                           (rng(random_state ^ 32'h8f271c53) & 32'(SIZE-2)));
         else
           if_addr = RAM + ((if_addr - RAM + (if_data[1:0] == 3 ? 4 : 2)) & (SIZE-1));
       end
@@ -101,8 +120,8 @@ module shared_memory_random_tb #(
     end
     if (fetches < 1000 || reads < 1000 || writes < 1000 || conflicts < 1000)
       $fatal(1, "insufficient random coverage");
-    $display("PASS shared memory random cycles=%0d fetches=%0d reads=%0d writes=%0d conflicts=%0d seed=%h lines=%0d",
-             cycles, fetches, reads, writes, conflicts, SEED, FETCH_LINES);
+    $display("PASS shared memory random cycles=%0d fetches=%0d reads=%0d writes=%0d conflicts=%0d seed=%h lines=%0d ram_bytes=%0d readback_words=%0d",
+             cycles, fetches, reads, writes, conflicts, SEED, FETCH_LINES, RAM_BYTES, readback_words);
     $finish;
   end
 endmodule

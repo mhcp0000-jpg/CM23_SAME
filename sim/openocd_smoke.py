@@ -58,7 +58,14 @@ def main():
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--gdb", help="also test this GDB executable over the OpenOCD server")
     parser.add_argument("--asic", action="store_true", help="exercise the real 64 KiB shared-bus ASIC top")
+    parser.add_argument("--functional-image", type=Path, help="optional RV32IMC program binary linked at 0x80001000")
+    parser.add_argument("--functional-end", help="terminal hardware breakpoint address of the program")
+    parser.add_argument("--functional-expected", type=Path, help="expected signature bytes at 0x80002000")
     args = parser.parse_args()
+    if any((args.functional_image, args.functional_end, args.functional_expected)) and (
+        not args.asic or not all((args.functional_image, args.functional_end, args.functional_expected)) or args.gdb
+    ):
+        parser.error("functional test requires --asic, all three functional options and no --gdb")
 
     with socket.socket() as listener, subprocess.Popen(
         [args.simulator], stdin=subprocess.PIPE, stdout=subprocess.PIPE
@@ -99,8 +106,20 @@ def main():
                "if {[get_reg pc] ne {pc 0x80000014}} {error {hardware breakpoint PC mismatch}}",
                "rbp 0x80000014") if args.asic else ()),
             "resume", "halt",
-            "echo OPENOCD_DEBUG_PASS",
         ]
+        if args.functional_image:
+            end = f"0x{int(args.functional_end, 0):08x}"
+            image = args.functional_image.as_posix()
+            expected = args.functional_expected.as_posix()
+            commands += [
+                f"load_image {{{image}}} 0x80001000 bin",
+                f"verify_image {{{image}}} 0x80001000 bin",
+                f"bp {end} 4 hw", "reg pc 0x80001000", "resume", "wait_halt 1000",
+                f"if {{[get_reg pc] ne {{pc {end}}}}} {{error {{functional stop PC mismatch}}}}",
+                f"verify_image {{{expected}}} 0x80002000 bin",
+                f"rbp {end}", "echo OPENOCD_FUNCTIONAL_PASS",
+            ]
+        commands.append("echo OPENOCD_DEBUG_PASS")
         try:
             with open("build/debug-openocd-word.bin", "wb") as image:
                 image.write(bytes.fromhex("44 33 22 11"))
@@ -112,11 +131,13 @@ def main():
             if args.gdb:
                 gdb_test(invocation, args.gdb, gdb_port)
             else:
-                result = subprocess.run(invocation, capture_output=True, text=True, timeout=45)
+                result = subprocess.run(invocation, capture_output=True, text=True, timeout=120 if args.functional_image else 45)
                 output = result.stdout + result.stderr
                 print(output, end="")
                 if result.returncode or "OPENOCD_DEBUG_PASS" not in output:
                     raise RuntimeError("OpenOCD debug smoke test failed")
+                if args.functional_image and "OPENOCD_FUNCTIONAL_PASS" not in output:
+                    raise RuntimeError("OpenOCD functional signature test failed")
             try:
                 bridge.result(timeout=5)
             except ConnectionResetError:
