@@ -252,6 +252,13 @@ def main():
     parser.add_argument("--no-prefetch", action="store_true", help="compare ASIC performance without speculative sequential fetch")
     parser.add_argument("--no-redirect-fetch", action="store_true", help="compare ASIC performance without early branch-target fetch")
     parser.add_argument("--narrow-fetch", action="store_true", help="compare 32-bit and 64-bit banked instruction fetch")
+    parser.add_argument("--fetch-lines", type=int, choices=(1, 2, 4, 8, 16, 32, 64), default=16,
+                        help="number of 64-bit instruction buffer lines")
+    parser.add_argument("--onehot-rf", action=argparse.BooleanOptionalAction, default=False, help="predecode register-file read addresses in IF")
+    parser.add_argument("--rom-address-reg", action=argparse.BooleanOptionalAction, default=True, help="register logic ROM read address at the request edge")
+    parser.add_argument("--early-pmp", action=argparse.BooleanOptionalAction, default=False, help="validate the second instruction parcel in IF")
+    parser.add_argument("--early-control", action=argparse.BooleanOptionalAction, default=True, help="predecode instruction class in IF")
+    parser.add_argument("--latch-operands", action=argparse.BooleanOptionalAction, default=True, help="read and bypass GPR operands at the IF/EX boundary")
     parser.add_argument("--early-decode", action=argparse.BooleanOptionalAction, default=True,
                         help="expand compressed instructions before the EX register (ASIC default)")
     parser.add_argument("--ram-bytes", type=int, choices=[65536, 262144],
@@ -332,6 +339,12 @@ def main():
                 f"-GPREFETCH={int(not args.no_prefetch)}",
                 f"-GREDIRECT_FETCH={int(not args.no_redirect_fetch)}",
                 f"-GWIDE_FETCH={int(not args.narrow_fetch)}",
+                f"-GFETCH_LINES={args.fetch_lines}",
+                f"-GONEHOT_RF={int(args.onehot_rf)}",
+                f"-GROM_ADDR_REG={int(args.rom_address_reg)}",
+                f"-GEARLY_PMP={int(args.early_pmp)}",
+                f"-GEARLY_CONTROL={int(args.early_control)}",
+                f"-GLATCH_OPERANDS={int(args.latch_operands)}",
                 f"-GEARLY_DECODE={int(args.early_decode)}",
                 *(["--coverage-line", "--coverage-toggle"] if args.coverage else []), *files,
             ]))
@@ -343,6 +356,12 @@ def main():
                      f"-Pmcu_tb.PREFETCH={int(not args.no_prefetch)}",
                      f"-Pmcu_tb.REDIRECT_FETCH={int(not args.no_redirect_fetch)}",
                      f"-Pmcu_tb.WIDE_FETCH={int(not args.narrow_fetch)}",
+                     f"-Pmcu_tb.FETCH_LINES={args.fetch_lines}",
+                     f"-Pmcu_tb.ONEHOT_RF={int(args.onehot_rf)}",
+                     f"-Pmcu_tb.ROM_ADDR_REG={int(args.rom_address_reg)}",
+                     f"-Pmcu_tb.EARLY_PMP={int(args.early_pmp)}",
+                     f"-Pmcu_tb.EARLY_CONTROL={int(args.early_control)}",
+                     f"-Pmcu_tb.LATCH_OPERANDS={int(args.latch_operands)}",
                      f"-Pmcu_tb.EARLY_DECODE={int(args.early_decode)}",
                      "-o", args.binary_dir / "mcu.vvp", *files])
     if args.coremark_only:

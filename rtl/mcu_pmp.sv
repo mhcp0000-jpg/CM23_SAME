@@ -3,6 +3,7 @@ module mcu_pmp #(
   parameter int unsigned PMP_ENTRIES = 8,
   parameter int unsigned CHECK_PORTS = 3,
   parameter bit NATURAL_WORD_ACCESS = 1'b0,
+  parameter bit DIRECT_MATCH = 1'b1,
   localparam int unsigned PMP_ADDR_WIDTH = PADDR_WIDTH - 2
 ) (
   input  logic [PMP_ENTRIES*8-1:0]                   pmpcfg_i,
@@ -140,8 +141,9 @@ module mcu_pmp #(
       access_in_range = (access_bytes != 0) &&
                         (access_high <= address_space_end);
       if (NATURAL_WORD_ACCESS)
-        access_in_range = check_size_i[port] <= 2 &&
-                          ((access_low & (access_bytes - 1'b1)) == 0);
+        access_in_range = check_size_i[port] == 0 ||
+                          (check_size_i[port] == 1 && !access_low[0]) ||
+                          (check_size_i[port] == 2 && access_low[1:0] == 0);
 
       // No matching entry permits M-mode accesses, but S/U accesses require
       // a matching entry. An access that wraps the physical address space is
@@ -153,7 +155,25 @@ module mcu_pmp #(
         logic overlaps;
         logic full_match;
         logic permissions_ok;
-        if (NATURAL_WORD_ACCESS) begin
+        if (NATURAL_WORD_ACCESS && DIRECT_MATCH) begin
+          // TOR uses two word-address comparisons. NA4 is an equality and
+          // NAPOT is a masked equality; neither needs an exclusive bound
+          // increment, especially for the largest encodable region.
+          logic [PMP_ADDR_WIDTH-1:0] word_address, entry_address, previous_address, napot_mask;
+          word_address = access_low[PADDR_WIDTH-1:2];
+          entry_address = pmpaddr_i[entry*PMP_ADDR_WIDTH +: PMP_ADDR_WIDTH];
+          previous_address = '0;
+          if (entry != 0)
+            previous_address = pmpaddr_i[(entry-1)*PMP_ADDR_WIDTH +: PMP_ADDR_WIDTH];
+          napot_mask = (napot_prefix_ones[entry] << 1) | PMP_ADDR_WIDTH'(1);
+          case (entry_mode_decoded[entry])
+            2'b01: overlaps = word_address >= previous_address && word_address < entry_address;
+            2'b10: overlaps = word_address == entry_address;
+            2'b11: overlaps = ((word_address ^ entry_address) & ~napot_mask) == 0;
+            default: overlaps = 0;
+          endcase
+          full_match = overlaps;
+        end else if (NATURAL_WORD_ACCESS) begin
           // Every PMP boundary is word-aligned. A naturally aligned byte,
           // halfword or word cannot cross a PMP boundary, so the starting
           // address alone determines both overlap and containment.
@@ -176,9 +196,10 @@ module mcu_pmp #(
           !(entry_cfg_decoded[entry][1] && !entry_cfg_decoded[entry][0]);
 
         overlap_vector[entry] = overlaps;
-        deny_vector[entry] = !full_match ||
-          (!(check_machine_i[port] &&
+        deny_vector[entry] = (!(check_machine_i[port] &&
              !entry_cfg_decoded[entry][7]) && !permissions_ok);
+        if (!NATURAL_WORD_ACCESS)
+          deny_vector[entry] |= !full_match;
       end
 
       // Compare every entry in parallel, then qualify the lowest-index
@@ -192,9 +213,17 @@ module mcu_pmp #(
           earlier_overlap |= overlap_vector[earlier];
         first_match_vector[entry] = overlap_vector[entry] && !earlier_overlap;
       end
-      matched_o[port] = |overlap_vector;
-      if (|overlap_vector)
-        allow_o[port] = !(|(first_match_vector & deny_vector));
+      if (NATURAL_WORD_ACCESS) begin
+        // For natural accesses, containment is identical to overlap. Let
+        // address comparison, permission and alignment run in parallel.
+        matched_o[port] = access_in_range && (|overlap_vector);
+        allow_o[port] = access_in_range && (check_machine_i[port] || (|overlap_vector)) &&
+                        !(|(first_match_vector & deny_vector));
+      end else begin
+        matched_o[port] = |overlap_vector;
+        if (|overlap_vector)
+          allow_o[port] = !(|(first_match_vector & deny_vector));
+      end
 
       if (!check_valid_i[port]) begin
         allow_o[port] = 1'b1;

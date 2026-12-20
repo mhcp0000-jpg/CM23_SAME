@@ -1,6 +1,6 @@
 read_slang --top mcu_asic_top -D MCU_ASIC_SRAM -G DEBUG=1 -G ROM_INIT="build/platform/boot.hex" -f rtl/files.f
 hierarchy -check -top mcu_asic_top
-synth -top mcu_asic_top -flatten
+synth -nordff -top mcu_asic_top -flatten
 check -assert
 select -assert-count 4 t:mcu_sram_macro_4096x32
 stat

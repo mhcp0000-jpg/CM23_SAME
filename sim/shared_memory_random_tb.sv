@@ -1,4 +1,9 @@
-module shared_memory_random_tb;
+module shared_memory_random_tb #(
+  parameter int FETCH_LINES = 16,
+  parameter bit ROM_ADDR_REG = 1,
+  parameter logic [31:0] SEED = 32'h23a5_1234,
+  parameter int RANDOM_CYCLES = 40000
+);
   localparam logic [31:0] RAM = 32'h8000_0000;
   localparam int SIZE = 1024;
   logic clk = 0, rst_n = 0;
@@ -8,14 +13,15 @@ module shared_memory_random_tb;
   logic [3:0] d_strb = 0;
   logic [1:0] if_fault;
   logic [31:0] expected [0:SIZE/4-1];
-  logic [31:0] random_state = 32'h23a5_1234;
+  logic [31:0] random_state = SEED;
   int fetches = 0, reads = 0, writes = 0, conflicts = 0;
   int cycles = 0;
   logic d_completed, fetch_completed;
   logic [15:0] low_half, high_half;
   int index_word;
 
-  mcu_shared_memory #(.ROM_BYTES(1024), .RAM_BYTES(SIZE)) dut (
+  mcu_shared_memory #(.ROM_BYTES(1024), .RAM_BYTES(SIZE), .FETCH_LINES(FETCH_LINES),
+                      .ROM_ADDR_REG(ROM_ADDR_REG)) dut (
     .clk_i(clk), .rst_ni(rst_n), .if_valid_i(if_valid), .if_addr_i(if_addr),
     .if_ready_o(if_ready), .if_data_o(if_data), .if_fault_o(if_fault),
     .d_valid_i(d_valid), .d_write_i(d_write), .mmio_busy_i(mmio_busy),
@@ -43,7 +49,7 @@ module shared_memory_random_tb;
       @(negedge clk);
     end
     d_valid = 0;
-    for (cycles = 0; cycles < 40000; cycles++) begin
+    for (cycles = 0; cycles < RANDOM_CYCLES; cycles++) begin
       random_state = rng(random_state);
       if (!d_valid || d_completed) begin
         d_valid = random_state[0];
@@ -95,8 +101,8 @@ module shared_memory_random_tb;
     end
     if (fetches < 1000 || reads < 1000 || writes < 1000 || conflicts < 1000)
       $fatal(1, "insufficient random coverage");
-    $display("PASS shared memory random cycles=%0d fetches=%0d reads=%0d writes=%0d conflicts=%0d",
-             cycles, fetches, reads, writes, conflicts);
+    $display("PASS shared memory random cycles=%0d fetches=%0d reads=%0d writes=%0d conflicts=%0d seed=%h lines=%0d",
+             cycles, fetches, reads, writes, conflicts, SEED, FETCH_LINES);
     $finish;
   end
 endmodule

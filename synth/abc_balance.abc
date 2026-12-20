@@ -1,0 +1,15 @@
+strash
+balance
+rewrite -z
+refactor -z
+balance
+rewrite
+balance
+&get -n
+&dch -f
+&nf -D 2500
+&put
+buffer
+upsize -D 2500
+dnsize -D 2500
+stime -p

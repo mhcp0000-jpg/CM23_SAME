@@ -10,7 +10,7 @@
 | 기본 ROM | 4 KiB, `0x0001_0000`, `ROM_INIT` 이미지, 리셋 PC 동일 |
 | 기본 SRAM | **4096 word × 32 bit × 4뱅크**, 64 KiB, `0x8000_0000` |
 | JTAG | `DEBUG=1`로 디버그 포함 합성, 코어와 별도의 `jtag_tck_i` |
-| 명령어 메모리 인터페이스 | 64-bit 정렬 읽기 (인접한 32-bit 뱅크 2개), 2-word fetch buffer 및 순차 선행 읽기 |
+| 명령어 메모리 인터페이스 | 64-bit 정렬 읽기 (인접한 32-bit 뱅크 2개), 16-line/128-byte fetch buffer 및 순차 선행 읽기 |
 | 데이터 메모리 인터페이스 | 32-bit, byte write enable, 1사이클 동기 응답 |
 
 ## 블록 다이어그램
@@ -19,11 +19,13 @@
 
 ![2단계 코어의 F/F, GPR·CSR, JTAG 정지 및 레지스터 접근](diagrams/asic_core_debug_registers_detailed.png)
 
+위 상세 그림은 초기 2단계 공용 버스 구조의 기록입니다. 최적화 후 IF/EX operand latch와 retire bypass는 [최신 구조](OPTIMIZATION_2P5NS.md#최종-구조)에 반영했습니다.
+
 ## 포트와 사이클
 
 코어는 2단계 고정입니다. Fetch와 데이터 주소의 발행은 공용 버스에서 중재하고 LOAD/STORE 및 MMIO를 우선합니다. 주소 중재와 뱅크 선택은 조합 회로입니다. 매크로가 주소를 받는 에지와 코어가 결과를 기록하는 에지 사이가 1사이클입니다. 응답 대상·뱅크·fetch 주소를 저장하는 레지스터는 매크로 수락 에지와 병렬로 갱신합니다.
 
-2단계 EX는 LOAD 응답까지 해당 명령을 유지합니다. SRAM 출력에서 후속 명령 ALU로 연결되는 포워딩은 사용하지 않습니다. 공용 버스 경합은 요청 수락 전 대기입니다. 명령어 fetch는 8-byte 정렬된 두 word를 병렬 읽을 수 있고, 두 word의 데이터와 주소 태그를 저장합니다. 8-byte 경계를 걸치는 32비트 명령은 추가 단어를 가져옵니다. 압축 명령은 IF/EX 레지스터 앞에서 확장됩니다. 분기 목표의 선행 fetch는 EX에서 결정하며, SRAM 쓰기는 겹치는 fetch 태그를 무효화합니다. PMP는 실제 취출하는 명령어의 각 halfword를 검사합니다.
+2단계 EX는 LOAD 응답까지 해당 명령을 유지합니다. IF에서 압축 명령을 확장하고 opcode 및 GPR operand를 취출합니다. 현 EX의 retire 결과를 다음 IF/EX operand 레지스터로 bypass하므로 LOAD 응답 이후에도 추가적인 의존성 bubble이 생기지 않습니다. 공용 버스 경합은 요청 수락 전 대기입니다. 명령어 fetch는 8-byte 정렬된 두 word를 병렬 읽고 16개 line의 주소 태그와 데이터를 저장합니다. 8-byte 경계를 걸치는 32비트 명령은 추가 단어를 가져옵니다. 분기 목표의 선행 fetch는 EX에서 결정하며, SRAM 쓰기는 겹치는 fetch word의 valid bit를 무효화합니다. PMP는 실제 취출하는 명령어의 각 halfword를 검사합니다. [현재 IF/EX 블록 다이어그램](OPTIMIZATION_2P5NS.md#최종-구조)을 참조합니다.
 
 ## SRAM 매크로 규격
 
@@ -50,7 +52,7 @@ yosys -m slang -s synth/mcu_asic_top.ys
 yosys -m slang -s synth/mcu_asic_nangate45.ys
 ```
 
-테스트가 `build/platform/boot.hex`를 만들고, 범용 합성은 이 이미지로 `build/mcu_asic_top_generic.v`를 생성합니다. 생산용으로는 스크립트의 `ROM_INIT`을 실제 부트 이미지로 지정합니다. 스크립트는 SRAM 블랙박스가 정확히 네 개인지 확인합니다. Nangate45 스크립트에는 `DEBUG=1`, 2.5 ns 매핑 목표가 적용되며 `build/nangate45.lib`가 필요합니다. 매핑 출력은 `build/mcu_asic_nangate45.v`입니다.
+테스트가 `build/platform/boot.hex`를 만들고, 범용 합성은 이 이미지로 `build/mcu_asic_top_generic.v`를 생성합니다. 생산용으로는 스크립트의 `ROM_INIT`을 실제 부트 이미지로 지정합니다. 스크립트는 SRAM 블랙박스가 정확히 네 개인지 확인합니다. Nangate45 스크립트에는 `DEBUG=1`, `FETCH_LINES=16`, 2.5 ns 매핑 목표, `-nordff` 및 `synth/abc_balance.abc` 균형 매핑이 적용되며 `build/nangate45.lib`가 필요합니다. `-nordff`는 명시한 logic ROM address register의 위치를 합성 중 보존합니다. 매핑 출력은 `build/mcu_asic_nangate45.v`입니다.
 
 Icarus에서 공용 버스 top의 부트 ROM, SRAM 코드 실행, CLINT·PLIC 인터럽트, JTAG SRAM 읽기·쓰기를 시험했습니다. 공용 버스의 1사이클 SRAM 응답과 한 번에 한 요청만 발행하는 제어도 확인했습니다. Yosys 합성과 구조 검사에서 SRAM 블랙박스 네 개를 확인했습니다.
 

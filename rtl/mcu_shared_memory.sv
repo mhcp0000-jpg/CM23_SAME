@@ -6,7 +6,9 @@ module mcu_shared_memory #(
   parameter ROM_INIT = "",
   parameter bit FETCH_BUFFER = 1'b1,
   parameter bit PREFETCH = 1'b1,
-  parameter bit WIDE_FETCH = 1'b1
+  parameter bit WIDE_FETCH = 1'b1,
+  parameter int FETCH_LINES = 1,
+  parameter bit ROM_ADDR_REG = 1'b0
 ) (
   input logic clk_i, rst_ni,
   input logic if_valid_i,
@@ -41,12 +43,15 @@ module mcu_shared_memory #(
   logic lo_mapped, hi_mapped, d_rom, d_ram, take_data, take_fetch;
   logic bus_rom, bus_ram, read_request, write_request;
   logic [31:0] fetch_upper;
+  logic [ROM_AW-3:0] rom_address_q;
 
   initial begin
     if (ROM_BYTES < 8 || (ROM_BYTES & (ROM_BYTES-1)) != 0 || (ROM_BASE & (ROM_BYTES-1)) != 0)
       $fatal(1, "ROM size must be a power of two and base must be size-aligned");
     if (RAM_BYTES < 32 || (RAM_BYTES & (RAM_BYTES-1)) != 0 || (RAM_BASE & (RAM_BYTES-1)) != 0)
       $fatal(1, "RAM size must be a power of two and base must be size-aligned");
+    if (FETCH_LINES < 1 || (FETCH_LINES & (FETCH_LINES-1)) != 0 || FETCH_LINES > 64)
+      $fatal(1, "FETCH_LINES must be a power of two from 1 to 64");
     for (int word_index = 0; word_index < ROM_BYTES/4; word_index++)
       rom[word_index] = 32'h0000_006f;
     if (ROM_INIT != "") $readmemh(ROM_INIT, rom);
@@ -68,6 +73,50 @@ module mcu_shared_memory #(
   assign first_word = if_addr_i[31:2];
   assign second_word = first_word + 30'd1;
   assign fetch_response = response_q == FETCH_READ;
+  if (WIDE_FETCH && FETCH_BUFFER && FETCH_LINES > 1) begin : g_fetch_cache
+    localparam int INDEX_BITS = $clog2(FETCH_LINES);
+    localparam int TAG_BITS = 29 - INDEX_BITS;
+    logic [1:0] valid_q [0:FETCH_LINES-1];
+    logic [TAG_BITS-1:0] tag_q [0:FETCH_LINES-1];
+    logic [63:0] data_q [0:FETCH_LINES-1];
+    logic [INDEX_BITS-1:0] first_index, second_index, response_index;
+    assign first_index = first_word[INDEX_BITS:1];
+    assign second_index = second_word[INDEX_BITS:1];
+    assign response_index = fetch_word_q[INDEX_BITS:1];
+
+    always_comb begin
+      first_hit = valid_q[first_index][first_word[0]] &&
+                  tag_q[first_index] == first_word[29:INDEX_BITS+1];
+      second_hit = valid_q[second_index][second_word[0]] &&
+                   tag_q[second_index] == second_word[29:INDEX_BITS+1];
+      first_data = first_word[0] ? data_q[first_index][63:32] : data_q[first_index][31:0];
+      second_data = second_word[0] ? data_q[second_index][63:32] : data_q[second_index][31:0];
+      if (fetch_response && fetch_word_q[29:1] == first_word[29:1]) begin
+        first_hit = 1;
+        first_data = first_word[0] ? read_upper : read_data;
+      end
+      if (fetch_response && fetch_word_q[29:1] == second_word[29:1]) begin
+        second_hit = 1;
+        second_data = second_word[0] ? read_upper : read_data;
+      end
+    end
+
+    for (genvar line = 0; line < FETCH_LINES; line++) begin : g_line
+      always_ff @(posedge clk_i) begin
+        if (!rst_ni) begin
+          valid_q[line] <= 0;
+        end else if (fetch_response && response_index == INDEX_BITS'(line)) begin
+          tag_q[line] <= fetch_word_q[29:INDEX_BITS+1];
+          data_q[line] <= {read_upper, read_data};
+          valid_q[line][0] <= !(write_request && d_addr_i[31:2] == fetch_word_q);
+          valid_q[line][1] <= !(write_request && d_addr_i[31:2] == (fetch_word_q | 30'd1));
+        end else if (write_request && d_addr_i[INDEX_BITS+2:3] == INDEX_BITS'(line) &&
+                     d_addr_i[31:INDEX_BITS+3] == tag_q[line]) begin
+          valid_q[line][d_addr_i[2]] <= 0;
+        end
+      end
+    end
+  end else begin : g_recent_words
   always_comb begin
     first_hit = 0;
     second_hit = 0;
@@ -99,6 +148,7 @@ module mcu_shared_memory #(
       second_hit = 1;
       second_data = read_upper;
     end
+  end
   end
   assign need_second = first_hit && if_addr_i[1] && hi_mapped && first_data[17:16] == 2'b11;
   assign if_fault_o = {!hi_mapped, !lo_mapped};
@@ -146,11 +196,23 @@ module mcu_shared_memory #(
     );
   end
 
-  always_ff @(posedge clk_i) begin
-    if (read_request && bus_rom) begin
-      rom_data_q <= rom[bus_addr[ROM_AW-1:2]];
-      if (WIDE_FETCH && take_fetch) rom_upper_q <= rom[bus_addr[ROM_AW-1:2] + 1'b1];
+  if (ROM_ADDR_REG) begin : g_rom_address
+    // With a logic ROM, register the address at the request edge and put
+    // its decode on the response cycle. The external latency is unchanged.
+    always_ff @(posedge clk_i)
+      if (read_request && bus_rom) rom_address_q <= bus_addr[ROM_AW-1:2];
+    assign rom_data_q = rom[rom_address_q];
+    assign rom_upper_q = rom[rom_address_q | (ROM_AW-2)'(1)];
+  end else begin : g_rom_data
+    always_ff @(posedge clk_i) begin
+      if (read_request && bus_rom) begin
+        rom_data_q <= rom[bus_addr[ROM_AW-1:2]];
+        if (WIDE_FETCH && take_fetch) rom_upper_q <= rom[bus_addr[ROM_AW-1:2] + 1'b1];
+      end
     end
+  end
+
+  always_ff @(posedge clk_i) begin
     if (!rst_ni) begin
       response_q <= IDLE;
       buffer_valid_q <= 0;

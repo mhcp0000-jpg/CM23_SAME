@@ -2,7 +2,10 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0,
                 parameter integer ASIC = 0, parameter integer RAM_BYTES = 262144,
                 parameter integer FETCH_BUFFER = 1, parameter integer PREFETCH = 1,
                 parameter integer REDIRECT_FETCH = 1, parameter integer WIDE_FETCH = 1,
-                parameter integer EARLY_DECODE = 1, parameter integer ASIC_DEBUG = 0);
+                parameter integer EARLY_DECODE = 1, parameter integer ASIC_DEBUG = 0,
+                parameter integer FETCH_LINES = 16, parameter integer ONEHOT_RF = 0,
+                parameter integer ROM_ADDR_REG = 1, parameter integer EARLY_PMP = 0,
+                parameter integer EARLY_CONTROL = 1, parameter integer LATCH_OPERANDS = 1);
   localparam logic [31:0] RAM_BASE = 32'h8000_0000;
   localparam integer RAM_WORDS = 65536;
   logic [31:0] memory [0:RAM_WORDS-1];
@@ -40,7 +43,10 @@ module mcu_tb #(parameter integer SOC = 0, parameter integer PIPELINE = 0,
     mcu_asic_top #(.DEBUG(ASIC_DEBUG != 0), .RAM_BYTES(RAM_BYTES), .TIMER_TICK_CYCLES(4),
                   .FETCH_BUFFER(FETCH_BUFFER != 0), .PREFETCH(PREFETCH != 0),
                   .REDIRECT_FETCH(REDIRECT_FETCH != 0), .WIDE_FETCH(WIDE_FETCH != 0),
-                  .EARLY_DECODE(EARLY_DECODE != 0)) dut (
+                  .EARLY_DECODE(EARLY_DECODE != 0), .FETCH_LINES(FETCH_LINES),
+                  .ONEHOT_RF(ONEHOT_RF != 0), .ROM_ADDR_REG(ROM_ADDR_REG != 0),
+                  .EARLY_PMP(EARLY_PMP != 0), .EARLY_CONTROL(EARLY_CONTROL != 0),
+                  .LATCH_OPERANDS(LATCH_OPERANDS != 0)) dut (
       .clk_i(clk), .rst_ni(rst_n), .external_irq_i(sources),
       .jtag_tck_i(1'b0), .jtag_tms_i(1'b1), .jtag_tdi_i(1'b0), .jtag_tdo_o(), .ndmreset_o(),
       .retire_valid_o(retire_valid), .retire_pc_o(retire_pc), .retire_insn_o(retire_insn),

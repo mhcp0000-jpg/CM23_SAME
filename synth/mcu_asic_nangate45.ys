@@ -1,7 +1,7 @@
-read_slang --top mcu_asic_top -D MCU_ASIC_SRAM -G DEBUG=1 -G ROM_INIT="build/platform/boot.hex" -f rtl/files.f
-synth -noabc -top mcu_asic_top -flatten
+read_slang --top mcu_asic_top -D MCU_ASIC_SRAM -G DEBUG=1 -G FETCH_LINES=16 -G ROM_INIT="build/platform/boot.hex" -f rtl/files.f
+synth -noabc -nordff -top mcu_asic_top -flatten
 dfflibmap -liberty build/nangate45.lib
-abc -liberty build/nangate45.lib -constr synth/nangate45.constr -D 2500
+abc -liberty build/nangate45.lib -constr synth/nangate45.constr -script synth/abc_balance.abc -D 2500
 clean
 read_liberty -lib build/nangate45.lib
 check -assert

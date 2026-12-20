@@ -8,7 +8,11 @@ module mcu_soc #(
   parameter logic [31:0] DEBUG_RAM_BASE = 32'h8000_0000,
   parameter logic [31:0] DEBUG_RAM_BYTES = 32'h0004_0000,
   parameter bit REDIRECT_FETCH = 1'b0,
-  parameter bit EARLY_DECODE = 1'b0
+  parameter bit EARLY_DECODE = 1'b0,
+  parameter bit ONEHOT_RF = 1'b0,
+  parameter bit EARLY_PMP = 1'b0,
+  parameter bit EARLY_CONTROL = 1'b0,
+  parameter bit LATCH_OPERANDS = 1'b0
 ) (
   input  logic clk_i, rst_ni,
   input  logic [IRQ_SOURCES:1] external_irq_i,
@@ -119,7 +123,8 @@ module mcu_soc #(
     .source_i(irq_sync_ff2), .rdata_o(plic_rdata), .fault_o(plic_fault), .meip_o(meip)
   );
   mcu_core #(.RESET_PC(RESET_PC), .PIPELINED(PIPELINED), .DEBUG(DEBUG),
-             .REDIRECT_FETCH(REDIRECT_FETCH), .EARLY_DECODE(EARLY_DECODE)) u_core (
+             .REDIRECT_FETCH(REDIRECT_FETCH), .EARLY_DECODE(EARLY_DECODE), .ONEHOT_RF(ONEHOT_RF),
+             .EARLY_PMP(EARLY_PMP), .EARLY_CONTROL(EARLY_CONTROL), .LATCH_OPERANDS(LATCH_OPERANDS)) u_core (
     .clk_i, .rst_ni(soc_rst_n), .if_valid_o, .if_addr_o, .if_ready_i, .if_data_i, .if_fault_i,
     .d_valid_o(core_valid), .d_write_o(core_write), .d_addr_o(core_addr),
     .d_wdata_o(core_wdata), .d_strb_o(core_strb), .d_size_o(core_size),

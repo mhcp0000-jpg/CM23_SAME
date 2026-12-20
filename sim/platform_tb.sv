@@ -1,6 +1,7 @@
 module platform_tb;
   parameter bit PIPELINED = 1;
   logic clk = 0, rst_n = 1, external_irq = 0;
+  logic clock_running = 1;
   logic tck = 0, tms = 1, tdi = 0, tdo;
   logic boot_pass = 0;
   logic retire, trap;
@@ -8,7 +9,7 @@ module platform_tb;
   logic seen_sram = 0, seen_software = 0, seen_timer = 0, seen_external = 0;
   logic seen_load_fault = 0, seen_store_fault = 0;
   integer split_reads = 0;
-  always #5 clk = !clk;
+  always #5 if (clock_running) clk = !clk;
 
   `ifdef ASIC_PLATFORM_TEST
   mcu_asic_top #(
@@ -28,13 +29,38 @@ module platform_tb;
   initial begin
     #1 rst_n = 0;
     #21 rst_n = 1;
-    #500000 $fatal(1, "platform timeout PC %h cause %h", pc, cause);
+    #1200000 $fatal(1, "platform timeout PC %h cause %h", pc, cause);
   end
 
   `include "sim/jtag_tasks.svh"
 
   logic [31:0] value;
 `ifdef ASIC_PLATFORM_TEST
+  logic [40:0] tap_data;
+  task automatic scan_paused(input logic [31:0] payload, output logic [40:0] captured);
+    logic sampled;
+    tick(1); tick(0); tick(0);
+    captured = 0;
+    for (int i = 0; i < 32; i++) begin
+      pulse(i == 1 || i == 31, payload[i], sampled);
+      captured[i] = sampled;
+      if (i == 1) begin
+        tick(0); tick(0); tick(1); tick(0);
+      end
+    end
+    tick(1); tick(0);
+  endtask
+  task automatic select_ir_paused(input logic [4:0] ir);
+    logic ignored;
+    tick(1); tick(1); tick(0); tick(0);
+    for (int i = 0; i < 5; i++) begin
+      pulse(i == 1 || i == 4, ir[i], ignored);
+      if (i == 1) begin
+        tick(0); tick(0); tick(1); tick(0);
+      end
+    end
+    tick(1); tick(0);
+  endtask
   task automatic write_reg(input logic [15:0] addr, input logic [31:0] data);
     wr(7'h04, data);
     wr(7'h17, {16'h0023, addr});
@@ -73,6 +99,31 @@ module platform_tb;
     wait (boot_pass);
     repeat (6) tick(1);
     tick(0);
+`ifdef ASIC_PLATFORM_TEST
+    scan_paused(0, tap_data);
+    if (tap_data[31:0] != 1) $fatal(1, "ASIC paused IDCODE %h", tap_data);
+    select_ir_paused(16);
+    scan(32, 0, tap_data);
+    if (tap_data[14:0] != 15'h2071) $fatal(1, "ASIC paused DTMCS %h", tap_data);
+    select_ir(31);
+    scan(2, 41'd1, tap_data);
+    if (tap_data[1:0] !== 2'b10) $fatal(1, "ASIC JTAG bypass %h", tap_data);
+    select_ir(17);
+    // Stop the system clock during a mailbox request to force DTM busy.
+    clock_running = 0;
+    scan(41, {7'h11, 32'b0, 2'b01}, tap_data);
+    scan(41, 0, tap_data);
+    if (tap_data[1:0] != 3) $fatal(1, "ASIC DMI busy response %h", tap_data);
+    select_ir(16);
+    scan(32, 0, tap_data);
+    if (tap_data[11:10] != 3) $fatal(1, "ASIC DTM sticky busy %h", tap_data);
+    clock_running = 1;
+    scan(32, 41'h0000_10000, tap_data);
+    select_ir(17);
+    rd(7'h10, value);
+    if (value[0] != 0) $fatal(1, "ASIC DMI busy recovery %h", value);
+    $display("PASS ASIC TAP pause IR/DR, bypass and asynchronous DMI busy recovery");
+`endif
     select_ir(17);
     wr(7'h10, 1);
     wr(7'h10, 32'h8000_0001);
@@ -132,6 +183,66 @@ module platform_tb;
     expect_reg(16'h03a0, 32'h0000_0091);
     $display("PASS hardware execute breakpoint, load/store watchpoint and step");
     $display("PASS abstract machine CSR access and PMP lock preservation");
+
+    // Exercise optional debug functionality and error recovery at the actual
+    // ASIC JTAG pins as well as the standalone Debug Module regression.
+    write_reg(16'h07b0, 32'h0000_0003);
+    wr(7'h70, 3);
+    wr(7'h10, 32'h4000_0001);
+    wr(7'h10, 32'h8000_0001);
+    rd(7'h70, value);
+    if (value[16:11] != 32) $fatal(1, "ASIC trace wrap %h", value);
+    wr(7'h71, 0);
+    rd(7'h72, value);
+    if (value !== 32'h8000_020c) $fatal(1, "ASIC trace PC %h", value);
+    rd(7'h73, value);
+    if (value !== 32'h0000_006f) $fatal(1, "ASIC trace instruction %h", value);
+    wr(7'h70, 2);
+    rd(7'h70, value);
+    if (value[16:11] != 0) $fatal(1, "ASIC trace clear %h", value);
+
+    wr(7'h38, 32'h0014_0000);
+    write_word(32'h8000_02c0, 32'h1122_3344);
+    wr(7'h38, 32'h0012_0000);
+    wr(7'h39, 32'h8000_02c2);
+    rd(7'h3c, value);
+    if (value !== 32'h0000_1122) $fatal(1, "ASIC SBA halfword %h", value);
+    wr(7'h38, 32'h0010_0000);
+    wr(7'h39, 32'h8000_02c3);
+    rd(7'h3c, value);
+    if (value !== 32'h0000_0011) $fatal(1, "ASIC SBA byte %h", value);
+    wr(7'h38, 32'h0014_0000);
+    wr(7'h39, 32'h8000_02c1);
+    rd(7'h38, value);
+    if (value[14:12] != 3) $fatal(1, "ASIC SBA misalignment error %h", value);
+    wr(7'h38, 32'h0016_7000);
+    wr(7'h39, 32'h8000_02c0);
+    rd(7'h38, value);
+    if (value[14:12] != 4) $fatal(1, "ASIC SBA unsupported size %h", value);
+    wr(7'h38, 32'h0014_7000);
+    wr(7'h39, 32'h2000_0000);
+    rd(7'h38, value);
+    if (value[14:12] != 2) $fatal(1, "ASIC SBA address error %h", value);
+    wr(7'h38, 32'h0014_7000);
+    expect_word(32'h8000_02c0, 32'h1122_3344);
+    wr(7'h17, 32'h0026_1000);
+    rd(7'h16, value);
+    if (value[10:8] != 2) $fatal(1, "ASIC abstract unsupported command %h", value);
+    wr(7'h16, 32'h0000_0700);
+    wr(7'h17, 32'h0022_0fff);
+    rd(7'h16, value);
+    if (value[10:8] != 3) $fatal(1, "ASIC abstract unsupported CSR %h", value);
+    wr(7'h16, 32'h0000_0700);
+    expect_reg(16'h1005, 7);
+    wr(7'h10, 32'h8000_0003);
+    wr(7'h10, 32'h8000_0001);
+    rd(7'h11, value);
+    if (value[19:18] != 3 || value[9:8] != 3) $fatal(1, "ASIC debug reset status %h", value);
+    expect_reg(16'h07b1, 32'h0001_0000);
+    wr(7'h10, 32'h9000_0001);
+    rd(7'h11, value);
+    if (value[19:18] != 0 || value[9:8] != 3) $fatal(1, "ASIC reset acknowledge %h", value);
+    $display("PASS ASIC JTAG trace wrap, byte/halfword SBA, error recovery and reset halt");
 `endif
     $display("PASS ROM boot, SRAM fetch/data, CLINT/PLIC IRQ, faults and JTAG SRAM. PIPELINED=%0d", PIPELINED);
     $finish;

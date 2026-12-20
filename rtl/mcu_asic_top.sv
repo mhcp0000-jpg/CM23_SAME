@@ -10,7 +10,13 @@ module mcu_asic_top #(
   parameter bit PREFETCH = 1'b1,
   parameter bit REDIRECT_FETCH = 1'b1,
   parameter bit WIDE_FETCH = 1'b1,
-  parameter bit EARLY_DECODE = 1'b1
+  parameter bit EARLY_DECODE = 1'b1,
+  parameter int FETCH_LINES = 16,
+  parameter bit ONEHOT_RF = 1'b0,
+  parameter bit ROM_ADDR_REG = 1'b1,
+  parameter bit EARLY_PMP = 1'b0,
+  parameter bit EARLY_CONTROL = 1'b1,
+  parameter bit LATCH_OPERANDS = 1'b1
 ) (
   input logic clk_i, rst_ni,
   input logic [IRQ_SOURCES:1] external_irq_i,
@@ -32,7 +38,8 @@ module mcu_asic_top #(
     .PIPELINED(1'b0), .RESET_PC(ROM_BASE), .DEBUG(DEBUG), .JTAG_IDCODE(JTAG_IDCODE),
     .IRQ_SOURCES(IRQ_SOURCES), .TIMER_TICK_CYCLES(TIMER_TICK_CYCLES),
     .DEBUG_RAM_BASE(RAM_BASE), .DEBUG_RAM_BYTES(RAM_BYTES),
-    .REDIRECT_FETCH(REDIRECT_FETCH), .EARLY_DECODE(EARLY_DECODE)
+    .REDIRECT_FETCH(REDIRECT_FETCH), .EARLY_DECODE(EARLY_DECODE), .ONEHOT_RF(ONEHOT_RF),
+    .EARLY_PMP(EARLY_PMP), .EARLY_CONTROL(EARLY_CONTROL), .LATCH_OPERANDS(LATCH_OPERANDS)
   ) u_soc (
     .clk_i, .rst_ni, .external_irq_i,
     .if_valid_o(if_valid), .if_addr_o(if_addr), .if_ready_i(if_ready),
@@ -48,7 +55,8 @@ module mcu_asic_top #(
   mcu_shared_memory #(
     .ROM_BASE(ROM_BASE), .RAM_BASE(RAM_BASE), .ROM_BYTES(ROM_BYTES),
     .RAM_BYTES(RAM_BYTES), .ROM_INIT(ROM_INIT), .FETCH_BUFFER(FETCH_BUFFER),
-    .PREFETCH(PREFETCH), .WIDE_FETCH(WIDE_FETCH)
+    .PREFETCH(PREFETCH), .WIDE_FETCH(WIDE_FETCH), .FETCH_LINES(FETCH_LINES),
+    .ROM_ADDR_REG(ROM_ADDR_REG)
   ) u_memory (
     .clk_i, .rst_ni(rst_ni && !ndmreset_o),
     .if_valid_i(if_valid), .if_addr_i(if_addr), .if_ready_o(if_ready),

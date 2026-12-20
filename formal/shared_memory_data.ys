@@ -1,0 +1,7 @@
+read_slang --top shared_memory_data -D FORMAL -f rtl/files.f formal/shared_memory_data.sv
+prep -top shared_memory_data -flatten
+memory_map
+opt_clean
+async2sync
+chformal -lower
+sat -seq 7 -timeout 240 -set-assumes -prove-asserts -verify

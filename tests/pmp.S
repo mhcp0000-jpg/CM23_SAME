@@ -137,6 +137,38 @@ after_locked:
   bne t1, t2, fail
   csrr t2, minstreth
   bne t1, t2, fail
+
+  # Exercise every byte carry and the full 64-bit wrap. The enable write
+  # executes with counters inhibited; the following two instructions retire.
+  li t0, -1
+  csrw mcycle, t0
+  csrw mcycleh, t0
+  csrw minstret, t0
+  csrw minstreth, t0
+  csrwi mcountinhibit, 0
+  nop
+  csrwi mcountinhibit, 5
+  csrr t2, minstret
+  expect t2, 1
+  csrr t2, minstreth
+  expect t2, 0
+  csrr t2, mcycleh
+  expect t2, 0
+  csrr t2, mcycle
+  beqz t2, fail
+
+  li t0, -2
+  csrw minstret, t0
+  li t0, 0x12345678
+  csrw minstreth, t0
+  csrwi mcountinhibit, 0
+  nop
+  nop
+  csrwi mcountinhibit, 5
+  csrr t2, minstret
+  expect t2, 1
+  csrr t2, minstreth
+  expect t2, 0x12345679
   csrw mcountinhibit, zero
 
   illegal 0x00002063, word
@@ -144,6 +176,10 @@ after_locked:
   illegal 0x6000, 2byte
   illegal 0xe000, 2byte
   illegal 0x8000, 2byte
+  illegal 0x9c01, 2byte
+  illegal 0x9c21, 2byte
+  illegal 0x9c41, 2byte
+  illegal 0x9c61, 2byte
   illegal 0x6002, 2byte
   illegal 0xe002, 2byte
   li s1, 3

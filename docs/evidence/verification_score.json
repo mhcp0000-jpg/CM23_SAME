@@ -1,0 +1,342 @@
+{
+  "total_points": 92.98785487406691,
+  "max_points": 100,
+  "categories": [
+    {
+      "category": "isa_act",
+      "title": "ISA 및 ACT",
+      "weight": 20,
+      "ratio": 1.0,
+      "points": 20.0,
+      "checks": [
+        {
+          "name": "release16-64 RISC-V",
+          "passed": 57,
+          "total": 57,
+          "status": "미완료"
+        },
+        {
+          "name": "release16-256 RISC-V",
+          "passed": 57,
+          "total": 57,
+          "status": "미완료"
+        },
+        {
+          "name": "release16-iverilog RISC-V",
+          "passed": 57,
+          "total": 57,
+          "status": "미완료"
+        },
+        {
+          "name": "ACT I/M/Zca/Zifencei",
+          "passed": 74,
+          "total": 74,
+          "status": "미완료"
+        },
+        {
+          "name": "ACT privileged PMP",
+          "passed": 56,
+          "total": 56,
+          "status": "미완료"
+        }
+      ]
+    },
+    {
+      "category": "differential",
+      "title": "독립 참조 및 Sail 차등",
+      "weight": 15,
+      "ratio": 1.0,
+      "points": 15.0,
+      "checks": [
+        {
+          "name": "release16-64 정수 oracle",
+          "passed": 3186,
+          "total": 3186,
+          "status": "미완료"
+        },
+        {
+          "name": "release16-256 정수 oracle",
+          "passed": 3186,
+          "total": 3186,
+          "status": "미완료"
+        },
+        {
+          "name": "release16-iverilog 정수 oracle",
+          "passed": 3186,
+          "total": 3186,
+          "status": "미완료"
+        },
+        {
+          "name": "Sail 64 KiB retire",
+          "passed": 21102,
+          "total": 21102,
+          "status": "미완료"
+        },
+        {
+          "name": "Sail 256 KiB retire",
+          "passed": 21082,
+          "total": 21082,
+          "status": "미완료"
+        },
+        {
+          "name": "Divider Icarus reference & latency",
+          "passed": 10016,
+          "total": 10016,
+          "status": "미완료"
+        },
+        {
+          "name": "Divider Verilator reference & latency",
+          "passed": 10016,
+          "total": 10016,
+          "status": "미완료"
+        }
+      ]
+    },
+    {
+      "category": "memory_pmp",
+      "title": "메모리/PMP 무작위 검증",
+      "weight": 10,
+      "ratio": 1.0,
+      "points": 10.0,
+      "checks": [
+        {
+          "name": "PMP independent natural reference",
+          "passed": 240000,
+          "total": 240000,
+          "status": "미완료"
+        },
+        {
+          "name": "Icarus SRAM cache 23a51234",
+          "passed": 100000,
+          "total": 100000,
+          "status": "미완료"
+        },
+        {
+          "name": "Icarus SRAM cache aff32102",
+          "passed": 100000,
+          "total": 100000,
+          "status": "미완료"
+        },
+        {
+          "name": "Icarus SRAM cache 5432e1ab",
+          "passed": 100000,
+          "total": 100000,
+          "status": "미완료"
+        },
+        {
+          "name": "Verilator SRAM cache",
+          "passed": 100000,
+          "total": 100000,
+          "status": "미완료"
+        }
+      ]
+    },
+    {
+      "category": "platform_debug",
+      "title": "시스템 및 디버그",
+      "weight": 15,
+      "ratio": 1.0,
+      "points": 15.0,
+      "checks": [
+        {
+          "name": "release16-64 SoC/PMP 지향성",
+          "passed": 2,
+          "total": 2,
+          "status": "미완료"
+        },
+        {
+          "name": "release16-256 SoC/PMP 지향성",
+          "passed": 2,
+          "total": 2,
+          "status": "미완료"
+        },
+        {
+          "name": "release16-iverilog SoC/PMP 지향성",
+          "passed": 2,
+          "total": 2,
+          "status": "미완료"
+        },
+        {
+          "name": "Icarus ASIC boot/IRQ/fault",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Icarus ASIC trigger/watchpoint/step",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Icarus ASIC abstract CSR/PMP lock",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Icarus ASIC trace/SBA/errors/reset",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Icarus ASIC TAP pause/bypass/busy",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Verilator ASIC boot/IRQ/fault",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Verilator ASIC trigger/watchpoint/step",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Verilator ASIC abstract CSR/PMP lock",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Verilator ASIC trace/SBA/errors/reset",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Verilator ASIC TAP pause/bypass/busy",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "RTL OpenOCD JTAG",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "RTL GDB step/PC/memory",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Mapped Nangate45 gate OpenOCD",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Legacy 2-stage JTAG",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Legacy 3-stage JTAG",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "Generic netlist, four SRAM macros",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        },
+        {
+          "name": "CoreMark 640 iterations, CRC and duration",
+          "passed": 1,
+          "total": 1,
+          "status": "미완료"
+        }
+      ]
+    },
+    {
+      "category": "formal",
+      "title": "Formal 속성",
+      "weight": 15,
+      "ratio": 0.7142857142857143,
+      "points": 10.714285714285715,
+      "checks": [
+        {
+          "name": "Core control, counter and GPR operand bound 8",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "16-line shared memory control bound 12",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "16-line shadow word data bound 7",
+          "passed": 1,
+          "total": 1,
+          "status": "PASS"
+        },
+        {
+          "name": "16-line shadow word data bound 10",
+          "passed": 0,
+          "total": 1,
+          "status": "INCONCLUSIVE"
+        },
+        {
+          "name": "CLINT/PLIC bounded properties",
+          "passed": 2,
+          "total": 2,
+          "status": "PASS"
+        },
+        {
+          "name": "PMP direct match: 2x32, 8x8, word bounds",
+          "passed": 3,
+          "total": 3,
+          "status": "PASS"
+        },
+        {
+          "name": "PMP direct full 8-entry 32-bit SAT",
+          "passed": 0,
+          "total": 1,
+          "status": "INCONCLUSIVE"
+        }
+      ]
+    },
+    {
+      "category": "line",
+      "title": "Code coverage (line)",
+      "weight": 10,
+      "ratio": 0.9612903225806452,
+      "points": 9.612903225806452,
+      "hit": 298,
+      "total": 310
+    },
+    {
+      "category": "branch",
+      "title": "Code coverage (branch)",
+      "weight": 8,
+      "ratio": 0.8687782805429864,
+      "points": 6.950226244343892,
+      "hit": 384,
+      "total": 442
+    },
+    {
+      "category": "toggle",
+      "title": "Code coverage (toggle)",
+      "weight": 7,
+      "ratio": 0.8157770985186927,
+      "points": 5.7104396896308485,
+      "hit": 13878,
+      "total": 17012
+    }
+  ]
+}

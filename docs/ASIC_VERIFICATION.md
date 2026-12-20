@@ -1,5 +1,7 @@
 # 2단계 ASIC SoC 구현·검증 결과
 
+이 문서는 이전 공용 버스 기준의 검증 기록입니다. 현재 구성의 성능과 검증 결과는 [2.5 ns 최적화](OPTIMIZATION_2P5NS.md), [검증 종합 점수](VERIFICATION_SCORE.md)를 참조합니다.
+
 대상은 `mcu_asic_top`으로 고정했습니다. 기본 메모리는 4 KiB 부트 ROM과 64 KiB SRAM이며, 합성용 구성은 `DEBUG=1`입니다. 2단계 IF/EX, RV32IMC + Zicsr/Zifencei, M/U-mode, 8-entry PMP, CLINT, 8-source PLIC, JTAG DTM/DM 및 32-entry retire/trap trace를 포함합니다. 디버그 포트가 필요 없는 빌드는 `DEBUG=0`을 선택할 수 있습니다.
 
 공용 버스는 내부 request/response 인터페이스입니다. 외부 AHB-Lite 시스템에 연결할 때는 `mcu_soc`의 요청/응답 포트를 적합한 브리지에 연결해야 합니다. 디버그는 Minimal RISC-V Debug 0.13.2 범위에 SBA, machine CSR 접근 및 1개 exact-address trigger를 추가한 구성입니다. TRACE32 실물 프로브와 양산 접근 권한 제어는 시스템 통합 단계의 항목입니다.

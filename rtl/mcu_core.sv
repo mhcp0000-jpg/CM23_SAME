@@ -3,7 +3,11 @@ module mcu_core #(
   parameter logic [31:0] RESET_PC = 32'h8000_0000,
   parameter bit DEBUG = 1'b0,
   parameter bit REDIRECT_FETCH = 1'b0,
-  parameter bit EARLY_DECODE = 1'b0
+  parameter bit EARLY_DECODE = 1'b0,
+  parameter bit ONEHOT_RF = 1'b0,
+  parameter bit EARLY_PMP = 1'b0,
+  parameter bit EARLY_CONTROL = 1'b0,
+  parameter bit LATCH_OPERANDS = 1'b0
 ) (
   input  logic clk_i, rst_ni,
   output logic if_valid_o,
@@ -64,10 +68,20 @@ module mcu_core #(
   logic [2:0] pmp_allow;
   logic [1:0] mpp;
   logic data_machine, instruction_pmp_ok;
-  logic [32:0] instruction_last_parcel;
+  logic [32:0] instruction_last_parcel, incoming_second_parcel;
+  logic instruction_pmp_q;
   logic [2:0] inhibit_q;
   logic [63:0] cycle_q, instret_q;
+  logic [63:0] cycle_next, instret_next;
+  logic [6:0] cycle_full_q, instret_full_q;
   logic [31:0] a, b, imm_i, imm_s, imm_b, imm_j, result, address, load_value, trap_value;
+  logic [31:0] rf_a, rf_b;
+  logic [31:0] rs1_select_q, rs2_select_q;
+  logic [31:0] operand_a_q, operand_b_q, incoming_a, incoming_b;
+  logic [4:0] incoming_rs1, incoming_rs2;
+  localparam int OP_LUI=0, OP_AUIPC=1, OP_JAL=2, OP_JALR=3, OP_BRANCH=4,
+                 OP_LOAD=5, OP_STORE=6, OP_IMM=7, OP_REG=8, OP_FENCE=9, OP_SYSTEM=10;
+  logic [10:0] operation, operation_q;
   logic [4:0] rs1, rs2, rd;
   logic [2:0] funct3;
   logic [6:0] funct7;
@@ -78,6 +92,9 @@ module mcu_core #(
   logic legal, reg_write, mem, store, divide, return_trap, sleep, fence_i;
   logic exception, interrupt_pending, interrupt_take, finish, take_trap;
   logic redirect_needed;
+  logic branch_taken, branch_legal, branch_less, branch_equal, unsigned_less;
+  logic jump_direct, jump_indirect, return_pc, sequential_select, branch_select;
+  logic debug_pc_write;
   logic wb_rs1_match_q, wb_rs2_match_q;
   logic [31:0] fetched_insn;
   logic [4:0] incoming_wb_rd;
@@ -90,6 +107,57 @@ module mcu_core #(
   logic [31:0] div_result;
   logic signed [32:0] mul_a, mul_b;
   logic signed [65:0] product;
+
+  function automatic logic [10:0] decode_opcode(input logic [6:0] opcode);
+    logic [10:0] decoded;
+    decoded[OP_LUI] = opcode == 7'h37;
+    decoded[OP_AUIPC] = opcode == 7'h17;
+    decoded[OP_JAL] = opcode == 7'h6f;
+    decoded[OP_JALR] = opcode == 7'h67;
+    decoded[OP_BRANCH] = opcode == 7'h63;
+    decoded[OP_LOAD] = opcode == 7'h03;
+    decoded[OP_STORE] = opcode == 7'h23;
+    decoded[OP_IMM] = opcode == 7'h13;
+    decoded[OP_REG] = opcode == 7'h33;
+    decoded[OP_FENCE] = opcode == 7'h0f;
+    decoded[OP_SYSTEM] = opcode == 7'h73;
+    return decoded;
+  endfunction
+
+  // The retire enable arrives late in EX. The lower-byte-full flags are
+  // registered alongside their counters, limiting carry propagation to a
+  // single byte even when the full 64-bit counter wraps.
+  function automatic logic [63:0] advance_counter(input logic [63:0] value,
+                                                   input logic [6:0] full,
+                                                   input logic enable);
+    logic [63:0] next_value;
+    logic [7:0] carry;
+    carry[0] = enable;
+    for (int byte_index = 1; byte_index < 8; byte_index++) begin
+      logic lower_full;
+      lower_full = 1;
+      for (int lower = 0; lower < byte_index; lower++)
+        lower_full &= full[lower];
+      carry[byte_index] = enable && lower_full;
+    end
+    for (int byte_index = 0; byte_index < 8; byte_index++)
+      next_value[byte_index*8 +: 8] = value[byte_index*8 +: 8] + 8'(carry[byte_index]);
+    return next_value;
+  endfunction
+
+  always_comb begin
+    cycle_next = advance_counter(cycle_q, cycle_full_q, !inhibit_q[0]);
+    instret_next = advance_counter(instret_q, instret_full_q, instret_increment);
+    if (!take_trap && csr_commit) begin
+      case (csr)
+        12'hb00: cycle_next = {cycle_q[63:32], csr_new};
+        12'hb80: cycle_next = {csr_new, cycle_q[31:0]};
+        12'hb02: instret_next = {instret_q[63:32], csr_new};
+        12'hb82: instret_next = {csr_new, instret_q[31:0]};
+        default: ;
+      endcase
+    end
+  end
 
   rv_c_expander #(.XLEN(32)) u_compressed (
     .compressed_i((PIPELINED || EARLY_DECODE) ? if_data_i[15:0] : raw_q[15:0]),
@@ -110,11 +178,14 @@ module mcu_core #(
   // The first parcel was authorized when the fetch request was accepted.
   // Validate the second halfword of a 32-bit instruction independently.
   assign instruction_last_parcel = {1'b0, pc_q} + (compressed_q ? 33'd0 : 33'd2);
-  assign instruction_pmp_ok = pmp_allow[1] && !instruction_last_parcel[32];
+  assign incoming_second_parcel = {1'b0, if_addr_o} + 33'd2;
+  assign instruction_pmp_ok = EARLY_PMP ? instruction_pmp_q :
+                              (pmp_allow[1] && !instruction_last_parcel[32]);
 
   mcu_pmp #(.NATURAL_WORD_ACCESS(1'b1)) u_pmp (
     .pmpcfg_i(pmpcfg_q), .pmpaddr_i(pmpaddr_q), .check_valid_i(3'b111),
-    .check_address_i({if_addr_o, instruction_last_parcel[31:0], address}),
+    .check_address_i({if_addr_o,
+                      EARLY_PMP ? incoming_second_parcel[31:0] : instruction_last_parcel[31:0], address}),
     .check_size_i({3'd1, 3'd1, 1'b0, d_size_o}),
     .check_access_i({3'b100, 3'b100, store ? 3'b010 : 3'b001}),
     .check_machine_i({machine_q, machine_q, data_machine}),
@@ -155,6 +226,7 @@ module mcu_core #(
   end
 
   assign insn = (PIPELINED || EARLY_DECODE) ? insn_q : (compressed_q ? expanded : raw_q);
+  assign operation = EARLY_CONTROL && (PIPELINED || EARLY_DECODE) ? operation_q : decode_opcode(insn[6:0]);
   assign compressed_illegal = (PIPELINED || EARLY_DECODE) ? expand_error_q : expand_error;
   assign rs1 = insn[19:15];
   assign rs2 = insn[24:20];
@@ -166,15 +238,41 @@ module mcu_core #(
   // The arriving EX instruction follows either the current EX issuer or,
   // when EX is empty, the occupied WB slot. Register its dependency tags.
   assign incoming_wb_rd = valid_q ? x_rd : wb_rd_q;
-  assign a = rs1 == 0 ? 0 :
-             (PIPELINED && wb_valid_q && !wb_load_q && wb_rs1_match_q ? wb_value_q : registers[rs1]);
-  assign b = rs2 == 0 ? 0 :
-             (PIPELINED && wb_valid_q && !wb_load_q && wb_rs2_match_q ? wb_value_q : registers[rs2]);
+  assign incoming_rs1 = fetched_insn[19:15];
+  assign incoming_rs2 = fetched_insn[24:20];
+  assign incoming_a = incoming_rs1 == 0 ? 0 :
+                      (gpr_write && gpr_write_addr == incoming_rs1 ? gpr_write_data : registers[incoming_rs1]);
+  assign incoming_b = incoming_rs2 == 0 ? 0 :
+                      (gpr_write && gpr_write_addr == incoming_rs2 ? gpr_write_data : registers[incoming_rs2]);
+  if (LATCH_OPERANDS && !PIPELINED && EARLY_DECODE) begin : g_latched_rf
+    // Read operands in IF and capture them at the existing IF/EX boundary.
+    // A retiring instruction's result bypasses into that same boundary, so
+    // an immediate dependency neither sees stale data nor adds a bubble.
+    assign rf_a = operand_a_q;
+    assign rf_b = operand_b_q;
+  end else if (ONEHOT_RF && (PIPELINED || EARLY_DECODE)) begin : g_onehot_rf
+    // Decode read addresses at the IF/EX boundary. The EX read uses a
+    // parallel one-hot reduction, avoiding an address decoder on its path.
+    for (genvar bit_index = 0; bit_index < 32; bit_index++) begin : g_bit
+      wire [31:1] selected_a, selected_b;
+      for (genvar reg_index = 1; reg_index < 32; reg_index++) begin : g_reg
+        assign selected_a[reg_index] = rs1_select_q[reg_index] && registers[reg_index][bit_index];
+        assign selected_b[reg_index] = rs2_select_q[reg_index] && registers[reg_index][bit_index];
+      end
+      assign rf_a[bit_index] = |selected_a;
+      assign rf_b[bit_index] = |selected_b;
+    end
+  end else begin : g_indexed_rf
+    assign rf_a = rs1 == 0 ? 0 : registers[rs1];
+    assign rf_b = rs2 == 0 ? 0 : registers[rs2];
+  end
+  assign a = PIPELINED && wb_valid_q && !wb_load_q && wb_rs1_match_q ? wb_value_q : rf_a;
+  assign b = PIPELINED && wb_valid_q && !wb_load_q && wb_rs2_match_q ? wb_value_q : rf_b;
 
-  assign use_rs1 = insn[6:0] == 7'h03 || insn[6:0] == 7'h23 || insn[6:0] == 7'h63 ||
-                   insn[6:0] == 7'h67 || insn[6:0] == 7'h13 || insn[6:0] == 7'h33;
-  assign use_rs2 = insn[6:0] == 7'h23 || insn[6:0] == 7'h63 || insn[6:0] == 7'h33;
-  assign serial_instruction = insn[6:0] == 7'h73 || fence_i;
+  assign use_rs1 = operation[OP_LOAD] || operation[OP_STORE] || operation[OP_BRANCH] ||
+                   operation[OP_JALR] || operation[OP_IMM] || operation[OP_REG];
+  assign use_rs2 = operation[OP_STORE] || operation[OP_BRANCH] || operation[OP_REG];
+  assign serial_instruction = operation[OP_SYSTEM] || fence_i;
   assign load_dependency = wb_load_q && ((use_rs1 && wb_rs1_match_q) || (use_rs2 && wb_rs2_match_q));
   // A successful response drains the WB slot and lets an independent EX issue.
   // Only registered ALU results feed the operand muxes above.
@@ -194,6 +292,25 @@ module mcu_core #(
   assign imm_j = {{11{insn[31]}}, insn[31], insn[19:12], insn[20], insn[30:21], 1'b0};
   assign instruction_bytes = compressed_q ? 32'd2 : 32'd4;
   assign sequential_pc = pc_q + instruction_bytes;
+  assign unsigned_less = a < b;
+  assign branch_equal = a == b;
+  assign branch_less = a[31] == b[31] ? unsigned_less : a[31];
+  assign branch_legal = funct3[2] || !funct3[1];
+  assign branch_taken = branch_legal &&
+      ((funct3[2] ? (funct3[1] ? unsigned_less : branch_less) : branch_equal) ^ funct3[0]);
+  assign jump_direct = operation[OP_JAL];
+  assign jump_indirect = operation[OP_JALR];
+  assign branch_select = operation[OP_BRANCH] && branch_taken;
+  assign return_pc = insn == 32'h3020_0073;
+  assign sequential_select = !(jump_direct || jump_indirect || branch_select || return_pc);
+  assign next_pc = ({32{sequential_select}} & sequential_pc) |
+                   ({32{jump_direct}} & (pc_q + imm_j)) |
+                   ({32{jump_indirect}} & (address & 32'hffff_fffe)) |
+                   ({32{branch_select}} & (pc_q + imm_b)) |
+                   ({32{return_pc}} & mepc_q);
+  assign redirect_needed = jump_indirect || return_pc ||
+                           (jump_direct && imm_j != instruction_bytes) ||
+                           (branch_select && imm_b != instruction_bytes);
   assign mul_a = $signed({(funct3 != 3'b011) && a[31], a});
   assign mul_b = $signed({(funct3 < 3'b010) && b[31], b});
   assign product = mul_a * mul_b;
@@ -258,82 +375,45 @@ module mcu_core #(
   always_comb begin
     legal = 1;
     reg_write = 0;
-    mem = 0;
-    store = 0;
     divide = 0;
     sleep = 0;
     fence_i = 0;
     return_trap = 0;
     csr_do_write = 0;
     result = 0;
-    next_pc = sequential_pc;
-    redirect_needed = 0;
     decode_cause = 2;
     decode_trap_value = compressed_q ? {16'b0, raw_q[15:0]} : raw_q;
-    case (insn[6:0])
-      7'h37: begin
+    unique case (1'b1)
+      operation[OP_LUI]: begin
         reg_write = 1;
         result = {insn[31:12], 12'b0};
       end
-      7'h17: begin
+      operation[OP_AUIPC]: begin
         reg_write = 1;
         result = pc_q + {insn[31:12], 12'b0};
       end
-      7'h6f: begin
+      operation[OP_JAL]: begin
         reg_write = 1;
         result = sequential_pc;
-        next_pc = pc_q + imm_j;
-        redirect_needed = imm_j != instruction_bytes;
       end
-      7'h67: begin
+      operation[OP_JALR]: begin
         legal = funct3 == 0;
         reg_write = 1;
         result = sequential_pc;
-        next_pc = address & 32'hffff_fffe;
-        redirect_needed = 1;
       end
-      7'h63: begin
-        case (funct3)
-          0: if (a == b) begin
-            next_pc = pc_q + imm_b;
-            redirect_needed = imm_b != instruction_bytes;
-          end
-          1: if (a != b) begin
-            next_pc = pc_q + imm_b;
-            redirect_needed = imm_b != instruction_bytes;
-          end
-          4: if ($signed(a) < $signed(b)) begin
-            next_pc = pc_q + imm_b;
-            redirect_needed = imm_b != instruction_bytes;
-          end
-          5: if ($signed(a) >= $signed(b)) begin
-            next_pc = pc_q + imm_b;
-            redirect_needed = imm_b != instruction_bytes;
-          end
-          6: if (a < b) begin
-            next_pc = pc_q + imm_b;
-            redirect_needed = imm_b != instruction_bytes;
-          end
-          7: if (a >= b) begin
-            next_pc = pc_q + imm_b;
-            redirect_needed = imm_b != instruction_bytes;
-          end
-          default: legal = 0;
-        endcase
+      operation[OP_BRANCH]: begin
+        legal = branch_legal;
       end
-      7'h03: begin
+      operation[OP_LOAD]: begin
         legal = funct3 <= 2 || funct3 == 4 || funct3 == 5;
-        mem = 1;
         reg_write = 1;
 
       end
-      7'h23: begin
+      operation[OP_STORE]: begin
         legal = funct3 <= 2;
-        mem = 1;
-        store = 1;
 
       end
-      7'h13: begin
+      operation[OP_IMM]: begin
         reg_write = 1;
         case (funct3)
           0: result = address;
@@ -353,7 +433,7 @@ module mcu_core #(
           7: result = a & imm_i;
         endcase
       end
-      7'h33: begin
+      operation[OP_REG]: begin
         reg_write = 1;
         if (funct7 == 1) begin
           divide = funct3[2];
@@ -367,8 +447,8 @@ module mcu_core #(
           case (funct3)
             0: result = funct7[5] ? a - b : a + b;
             1: result = a << b[4:0];
-            2: result = {31'b0, $signed(a) < $signed(b)};
-            3: result = {31'b0, a < b};
+            2: result = {31'b0, branch_less};
+            3: result = {31'b0, unsigned_less};
             4: result = a ^ b;
             5: begin
               if (funct7[5]) result = $unsigned($signed(a) >>> b[4:0]);
@@ -379,11 +459,11 @@ module mcu_core #(
           endcase
         end
       end
-      7'h0f: begin
+      operation[OP_FENCE]: begin
         legal = funct3 == 0 || funct3 == 1;
         fence_i = funct3 == 1;
       end
-      7'h73: begin
+      operation[OP_SYSTEM]: begin
         if (funct3 == 0) begin
           case (insn)
             32'h0000_0073, 32'h0010_0073: begin
@@ -392,8 +472,6 @@ module mcu_core #(
               decode_trap_value = insn[20] ? pc_q : 0;
             end
             32'h3020_0073: begin
-              next_pc = mepc_q;
-              redirect_needed = 1;
               legal = machine_q;
               return_trap = 1;
             end
@@ -415,7 +493,9 @@ module mcu_core #(
 
   end
 
-  assign address = a + (insn[6:0] == 7'h23 ? imm_s : imm_i);
+  assign mem = operation[OP_LOAD] || operation[OP_STORE];
+  assign store = operation[OP_STORE];
+  assign address = a + (operation[OP_STORE] ? imm_s : imm_i);
 
   always_comb begin
     cause = decode_cause;
@@ -552,6 +632,8 @@ module mcu_core #(
                        (!valid_q || (finish && (REDIRECT_FETCH || (PIPELINED ? !redirect_needed : next_pc == sequential_pc)) && !sleep && !fence_i &&
                         !return_trap && !(csr_do_write && (pmpcfg_select || pmpaddr_select))));
   assign if_valid_o = fetch_probe && pmp_allow[2];
+  assign debug_pc_write = DEBUG && halted_q && dbg_reg_write_i && dbg_reg_i == 16'h07b1 &&
+                          !take_trap && !finish;
 
   always_ff @(posedge clk_i) begin
     if (!rst_ni) begin
@@ -571,6 +653,11 @@ module mcu_core #(
       transaction_q <= 0;
       raw_q <= 0;
       insn_q <= 0;
+      operation_q <= 0;
+      rs1_select_q <= 1;
+      rs2_select_q <= 1;
+      operand_a_q <= 0;
+      operand_b_q <= 0;
       wb_rs1_match_q <= 0;
       wb_rs2_match_q <= 0;
       expand_error_q <= 0;
@@ -587,6 +674,7 @@ module mcu_core #(
       compressed_q <= 0;
       fetch_fault_q <= 0;
       second_fault_q <= 0;
+      instruction_pmp_q <= 0;
       mtvec_q <= 0;
       mscratch_q <= 0;
       mepc_q <= 0;
@@ -601,7 +689,16 @@ module mcu_core #(
       inhibit_q <= 0;
       cycle_q <= 0;
       instret_q <= 0;
+      cycle_full_q <= 0;
+      instret_full_q <= 0;
     end else begin
+      // Trap, architectural retirement, and a halted debugger are the only
+      // PC update owners; the one-hot data terms keep the late write enable
+      // out of a chain of 32-bit priority multiplexers.
+      pc_q <= ({32{take_trap}} & trap_pc) |
+              ({32{finish && !take_trap}} & next_pc) |
+              ({32{debug_pc_write}} & {dbg_wdata_i[31:1], 1'b0}) |
+              ({32{!take_trap && !finish && !debug_pc_write}} & pc_q);
       if (DEBUG) begin
         if (debug_stop && (!PIPELINED || !wb_valid_q)) begin
           halted_q <= 1;
@@ -636,13 +733,17 @@ module mcu_core #(
               dcsr_ebreakm_q <= dbg_wdata_i[15];
               machine_q <= dbg_wdata_i[1:0] == 2'b11;
             end
-            16'h07b1: pc_q <= {dbg_wdata_i[31:1], 1'b0};
+            16'h07b1: ;
             default: ;
           endcase
         end
       end
-      if (!inhibit_q[0]) cycle_q <= cycle_q + 1'b1;
-      if (instret_increment) instret_q <= instret_q + 1'b1;
+      cycle_q <= cycle_next;
+      instret_q <= instret_next;
+      for (int byte_index = 0; byte_index < 7; byte_index++) begin
+        cycle_full_q[byte_index] <= &cycle_next[byte_index*8 +: 8];
+        instret_full_q[byte_index] <= &instret_next[byte_index*8 +: 8];
+      end
       if (PIPELINED && (wb_retire || wb_fault)) wb_valid_q <= 0;
       if (gpr_write) registers[gpr_write_addr] <= gpr_write_data;
       if (sleeping_q && interrupt_pending) sleeping_q <= 0;
@@ -661,12 +762,10 @@ module mcu_core #(
         mepc_q <= wb_fault ? wb_pc_q : pc_q;
         mcause_q <= trap_cause_o;
         mtval_q <= wb_fault ? wb_address_q : (interrupt_take ? 0 : trap_value);
-        pc_q <= trap_pc;
       end else begin
         if (finish) begin
           valid_q <= 0;
           transaction_q <= 0;
-          pc_q <= next_pc;
           if (PIPELINED) begin
             wb_valid_q <= 1;
             wb_load_q <= split_issue;
@@ -703,10 +802,6 @@ module mcu_core #(
               12'h341: mepc_q <= {csr_new[31:1], 1'b0};
               12'h342: mcause_q <= csr_new;
               12'h343: mtval_q <= csr_new;
-              12'hb00: cycle_q <= {cycle_q[63:32], csr_new};
-              12'hb02: instret_q <= {instret_q[63:32], csr_new};
-              12'hb80: cycle_q <= {csr_new, cycle_q[31:0]};
-              12'hb82: instret_q <= {csr_new, instret_q[31:0]};
               default: ;
             endcase
         end
@@ -714,22 +809,35 @@ module mcu_core #(
           valid_q <= 1;
           raw_q <= 32'h0000_0001;
           insn_q <= 32'h0000_0013;
+          operation_q <= decode_opcode(7'h13);
+          rs1_select_q <= 1;
+          rs2_select_q <= 1;
+          operand_a_q <= 0;
+          operand_b_q <= 0;
           wb_rs1_match_q <= 0;
           wb_rs2_match_q <= 0;
           expand_error_q <= 0;
           compressed_q <= 1;
           fetch_fault_q <= 1;
           second_fault_q <= 0;
+          instruction_pmp_q <= 0;
         end else if (if_valid_o && if_ready_i) begin
           valid_q <= 1;
           raw_q <= if_data_i;
           insn_q <= fetched_insn;
+          operation_q <= decode_opcode(fetched_insn[6:0]);
+          rs1_select_q <= 32'd1 << fetched_insn[19:15];
+          rs2_select_q <= 32'd1 << fetched_insn[24:20];
+          operand_a_q <= incoming_a;
+          operand_b_q <= incoming_b;
           wb_rs1_match_q <= incoming_wb_rd != 0 && incoming_wb_rd == fetched_insn[19:15];
           wb_rs2_match_q <= incoming_wb_rd != 0 && incoming_wb_rd == fetched_insn[24:20];
           expand_error_q <= expand_error;
           compressed_q <= if_data_i[1:0] != 2'b11;
           fetch_fault_q <= if_fault_i[0];
           second_fault_q <= if_data_i[1:0] == 2'b11 && if_fault_i[1];
+          instruction_pmp_q <= if_data_i[1:0] != 2'b11 ||
+                               (!incoming_second_parcel[32] && pmp_allow[1]);
         end
       end
     end
@@ -740,6 +848,16 @@ module mcu_core #(
     if (!formal_past_valid) assume (!rst_ni);
     if (formal_past_valid && rst_ni) begin
       assert (!(retire_valid_o && trap_valid_o));
+      if ($past(rst_ni)) begin
+        for (int byte_index = 0; byte_index < 7; byte_index++) begin
+          assert (cycle_full_q[byte_index] == (&cycle_q[byte_index*8 +: 8]));
+          assert (instret_full_q[byte_index] == (&instret_q[byte_index*8 +: 8]));
+        end
+        assert (advance_counter(cycle_q, cycle_full_q, !inhibit_q[0]) ==
+                cycle_q + 64'(!inhibit_q[0]));
+        assert (advance_counter(instret_q, instret_full_q, instret_increment) ==
+                instret_q + 64'(instret_increment));
+      end
       if (DEBUG && dbg_halted_o) begin
         assert (!valid_q && !wb_valid_q && !transaction_q);
         assert (!if_valid_o && !d_valid_o && !retire_valid_o && !trap_valid_o);
@@ -754,12 +872,22 @@ module mcu_core #(
           assert (wb_rs2_match_q == (wb_rd_q != 0 && wb_rd_q == rs2));
         end
       end
+      if (ONEHOT_RF && (PIPELINED || EARLY_DECODE) && valid_q) begin
+        assert (rs1_select_q == (32'd1 << rs1));
+        assert (rs2_select_q == (32'd1 << rs2));
+      end
+      if (EARLY_CONTROL && (PIPELINED || EARLY_DECODE) && valid_q)
+        assert (operation_q == decode_opcode(insn[6:0]));
+      if (LATCH_OPERANDS && !PIPELINED && EARLY_DECODE && valid_q) begin
+        assert (operand_a_q == (rs1 == 0 ? 32'b0 : registers[rs1]));
+        assert (operand_b_q == (rs2 == 0 ? 32'b0 : registers[rs2]));
+      end
       assert (!if_valid_o || !if_addr_o[0]);
       assert (!retire_valid_o || !retire_pc_o[0]);
       assert (retire_rd_o != 0 || retire_wdata_o == 0);
       assert (!d_valid_o || (!misaligned && pmp_allow[0] && instruction_pmp_ok));
       assert (!if_valid_o || pmp_allow[2]);
-      assert (PIPELINED || !retire_valid_o || pmp_allow[1]);
+      assert (PIPELINED || !retire_valid_o || instruction_pmp_ok);
       if ($past(rst_ni && pmp_blocked_fetch)) begin
         assert (valid_q);
         assert (fetch_fault_q);

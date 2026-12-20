@@ -1,4 +1,4 @@
-read_slang --top mcu_shared_memory -D FORMAL -G RAM_BYTES=32 -G ROM_BYTES=8 -f rtl/files.f
+read_slang --top mcu_shared_memory -D FORMAL -G RAM_BYTES=32 -G ROM_BYTES=8 -G FETCH_LINES=16 -G ROM_ADDR_REG=1 -f rtl/files.f
 prep -top mcu_shared_memory -flatten
 memory_map
 opt_clean
